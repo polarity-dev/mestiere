@@ -18,8 +18,10 @@ Parameters:
 
   GitHubRepository:
     Type: String
-    Default: polarity-dev/mestiere
-    Description: Repository whose main branch may deploy the site (GitHub Actions OIDC).
+    Default: polarity-dev@13919555/mestiere@1434215607
+    Description: >-
+      Repository whose main branch may deploy the site, as it appears in the
+      immutable OIDC subject: owner@id/repo@id.
 
   GitHubOidcProviderArn:
     Type: String
