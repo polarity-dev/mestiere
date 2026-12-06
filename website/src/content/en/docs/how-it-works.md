@@ -30,8 +30,8 @@ For each folder in a skills directory:
 - **Listed in the lock, hash matches the locked version:** nothing to do.
 - **Listed in the lock, hash matches an older published version:** upgraded to the locked version.
 - **Listed in the lock, hash matches no published version:** `sync` stops. The folder has local changes; use `--force` or `eject`.
-- **Not in the lock, name and content match a published skill:** removed, because it was dropped from `skills.yaml`.
-- **Not in the lock, anything else:** left alone. It's your skill.
+- **Dropped from the lock, name and content match a published skill:** removed. Dropped means the lock had it when the command started, or a committed `skills.yaml` did, as after a pull.
+- **Never in the lock, or anything else:** left alone. It's your skill, even when it's an exact copy of a published one.
 
 `--force` is always an explicit choice. The same check makes routine team workflows work without extra steps:
 

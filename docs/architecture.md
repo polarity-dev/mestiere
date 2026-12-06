@@ -40,7 +40,9 @@ flowchart TD
   H -- no --> P1{"Matches an older<br/>published version?"}
   P1 -- yes --> UP["Upgrade to the locked version"]
   P1 -- no --> STOP["Stop: local changes<br/>(--force or eject)"]
-  L -- no --> N{"Name and content match<br/>a published registry skill?"}
+  L -- no --> W{"Was it in the lock, at start<br/>or in a committed skills.yaml?"}
+  W -- no --> KEEP
+  W -- yes --> N{"Name and content match<br/>a published registry skill?"}
   N -- yes --> RM["Remove: dropped from skills.yaml"]
   N -- no --> KEEP["Leave alone: your skill"]
 ```

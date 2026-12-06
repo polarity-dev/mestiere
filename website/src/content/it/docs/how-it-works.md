@@ -30,8 +30,8 @@ Per ogni cartella in una directory di skill:
 - **Nel lock, l'hash corrisponde alla versione nel lock:** niente da fare.
 - **Nel lock, l'hash corrisponde a una versione pubblicata più vecchia:** aggiornata alla versione nel lock.
 - **Nel lock, l'hash non corrisponde a nessuna versione pubblicata:** `sync` si ferma. La cartella ha modifiche locali; usa `--force` o `eject`.
-- **Non nel lock, nome e contenuto corrispondono a una skill pubblicata:** rimossa, perché è stata tolta da `skills.yaml`.
-- **Non nel lock, qualsiasi altro caso:** lasciata com'è. È una tua skill.
+- **Tolta dal lock, nome e contenuto corrispondono a una skill pubblicata:** rimossa. Tolta vuol dire che il lock la conteneva quando il comando è partito, o la conteneva un `skills.yaml` già committato, come dopo un pull.
+- **Mai stata nel lock, o qualsiasi altro caso:** lasciata com'è. È una tua skill, anche quando è una copia identica di una pubblicata.
 
 `--force` è sempre una scelta esplicita. Lo stesso controllo fa funzionare i flussi di lavoro abituali del team senza passaggi in più:
 
