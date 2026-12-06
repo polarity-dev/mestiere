@@ -42,7 +42,8 @@ const (
 
 // Sync makes the skill directories match the lock. Lock is the only state:
 // whether a directory may be replaced or deleted is decided by comparing its
-// content with the registry's history, never by remembering past installs.
+// content with the registry's history. A folder outside the lock is removed
+// only if the lock, as read or in a committed version, once held it.
 func (p *Project) Sync(opts SyncOptions) (*Report, error) {
 	r := &Report{}
 	var issues []string
@@ -345,7 +346,7 @@ func (s *syncer) cleanCanonical() {
 			continue
 		}
 		p := filepath.Join(dir, name)
-		if info, err := os.Lstat(p); err != nil || !info.IsDir() {
+		if info, err := os.Lstat(p); err != nil || !info.IsDir() || !s.p.wasInstalled(name) {
 			continue
 		}
 		switch s.publishedByName(name, p) {
@@ -391,10 +392,13 @@ func (s *syncer) cleanHarness(a agents.Agent, configured bool) {
 			}
 		case info.IsDir():
 			var st contentState
-			if isDesired {
+			switch {
+			case isDesired:
 				st = s.classify(p, m)
-			} else {
+			case s.p.wasInstalled(name):
 				st = s.publishedByName(name, p)
+			default:
+				continue
 			}
 			if st == stateCurrent || st == statePublished {
 				s.do("remove "+rel, remove)

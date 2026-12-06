@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -36,6 +37,11 @@ type Project struct {
 	// Global marks the per-user project rooted at $HOME, where .gitignore rules don't apply.
 	Global  bool
 	mirrors map[string]*registry.Mirror
+	// loaded holds the skill names locked when the manifest was read, before
+	// any command changed it.
+	loaded map[string]bool
+	// committed holds the skill names locked in any committed skills.yaml; nil until needed.
+	committed map[string]bool
 }
 
 // BuiltinURL is mestiere's own registry, configured in every new global manifest.
@@ -125,7 +131,47 @@ func Unmanaged(start string) (*Project, error) {
 }
 
 func newProject(root string, m *manifest.Manifest) *Project {
-	return &Project{Root: root, Manifest: m, mirrors: map[string]*registry.Mirror{}}
+	return &Project{Root: root, Manifest: m, mirrors: map[string]*registry.Mirror{}, loaded: lockedNames(m)}
+}
+
+func lockedNames(m *manifest.Manifest) map[string]bool {
+	names := map[string]bool{}
+	for _, reg := range m.Registries {
+		for name := range reg.Lock {
+			names[name] = true
+		}
+	}
+	return names
+}
+
+// wasInstalled reports whether mestiere installed name in this project: it was
+// in the lock when the manifest was read, or in a committed version of
+// skills.yaml, which covers a skill a teammate removed before a pull. A copy
+// that matches a published skill but was never locked is someone's own folder.
+func (p *Project) wasInstalled(name string) bool {
+	if p.loaded[name] {
+		return true
+	}
+	if !p.inRepo() {
+		return false
+	}
+	if p.committed == nil {
+		p.committed = map[string]bool{}
+		out, err := gitx.Run(p.Root, "log", "--format=%H", "--", manifest.FileName)
+		if err != nil {
+			return false
+		}
+		for _, sha := range strings.Fields(out) {
+			data, err := gitx.RunInput(p.Root, nil, "show", sha+":./"+manifest.FileName)
+			if err != nil {
+				continue
+			}
+			if m, err := manifest.Parse(p.Manifest.Path, data); err == nil {
+				maps.Copy(p.committed, lockedNames(m))
+			}
+		}
+	}
+	return p.committed[name]
 }
 
 // Init creates or updates skills.yaml in dir and ensures the .gitignore rule.

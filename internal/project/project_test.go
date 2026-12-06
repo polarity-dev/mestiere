@@ -459,6 +459,8 @@ func TestPickSpecAmbiguous(t *testing.T) {
 func TestSyncRemovesSkillsDroppedFromManifest(t *testing.T) {
 	f := newFixture(t, "")
 	f.add("frontend", "backend")
+	testutil.Git(t, f.dir, "add", "skills.yaml")
+	testutil.Git(t, f.dir, "commit", "-q", "-m", "add skills")
 	p := f.reopen()
 	reg := p.Manifest.Registry("polarity")
 	reg.Install = []string{"backend"}
@@ -1114,6 +1116,43 @@ func TestSkillsLayoutRegistry(t *testing.T) {
 	requireClean(t, mustReport(t)(f.reopen().Remove([]string{"next-dev-loop"}, false)))
 	if f.exists(".agents/skills/next-dev-loop") || f.exists(".claude/skills/next-dev-loop") {
 		t.Fatal("remove left files behind")
+	}
+}
+
+// Copies made by hand or by another tool match what the registry publishes,
+// but mestiere never installed them: adopting one must leave the others.
+func TestAdoptKeepsOtherUnmanagedCopies(t *testing.T) {
+	testutil.Isolate(t)
+	reg := testutil.NewRegistry(t)
+	reg.Remove("registry.yaml")
+	reg.Write("skills/tool-audit/SKILL.md", "---\nname: tool-audit\ndescription: Audit.\n---\n")
+	reg.Write("skills/tool-review/SKILL.md", "---\nname: tool-review\ndescription: Review.\n---\n")
+	reg.Commit("skills")
+
+	dir := filepath.Join(t.TempDir(), "project")
+	testutil.InitRepo(t, dir)
+	p, _, err := Init(dir, []string{"claude"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.AddRegistry("tools", reg.Dir, ""); err != nil {
+		t.Fatal(err)
+	}
+	f := &fixture{t: t, reg: reg, dir: dir, p: p}
+	for _, name := range []string{"tool-audit", "tool-review"} {
+		for _, into := range []string{".agents/skills", ".claude/skills"} {
+			if err := fsx.CopyDir(filepath.Join(reg.Dir, "skills", name), f.path(into+"/"+name)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	requireClean(t, mustReport(t)(f.reopen().Adopt([]string{"tool-audit"})))
+	requireClean(t, f.sync(SyncOptions{}))
+	for _, rel := range []string{".agents/skills/tool-review/SKILL.md", ".claude/skills/tool-review/SKILL.md"} {
+		if !f.exists(rel) {
+			t.Fatalf("%s was deleted", rel)
+		}
 	}
 }
 
