@@ -40,6 +40,18 @@ type Agent struct {
 	Home string
 	// Aliases are other IDs accepted for the agent, such as vercel/skills names.
 	Aliases []string
+	// SubagentDir and GlobalSubagentDir are the folders the agent loads
+	// subagent definitions from, in the project and in the home folder; ""
+	// when it has none there.
+	SubagentDir, GlobalSubagentDir string
+}
+
+// Subagents returns the folder the agent loads subagents from in one scope.
+func (a Agent) Subagents(global bool) string {
+	if global {
+		return a.GlobalSubagentDir
+	}
+	return a.SubagentDir
 }
 
 // CanonicalID identifies the .agents directory, which always holds the real skill files.
@@ -53,17 +65,21 @@ var Canonical = Agent{ID: CanonicalID, Name: "Agent Skills", Dir: store, GlobalD
 // known lists the supported agents. Claude Code and Kiro document their
 // precedence; the folders of Gemini CLI, Copilot and OpenCode follow
 // vercel-labs/skills docs/agents.md, and Cursor's follow cursor.com/docs.
+// Subagent folders follow code.claude.com/docs/en/sub-agents and
+// cursor.com/docs/subagents.
 var known = []Agent{
 	Canonical,
 	{ID: "claude", Name: "Claude Code", Dir: ".claude/skills", GlobalDir: ".claude/skills",
 		ProjectReads: []string{".claude/skills"}, GlobalReads: []string{".claude/skills"},
-		Precedence: GlobalWins, Home: ".claude", Aliases: []string{"claude-code"}},
+		Precedence: GlobalWins, Home: ".claude", Aliases: []string{"claude-code"},
+		SubagentDir: ".claude/agents", GlobalSubagentDir: ".claude/agents"},
 	{ID: "kiro", Name: "Kiro", Dir: ".kiro/skills", GlobalDir: ".kiro/skills",
 		ProjectReads: []string{".kiro/skills"}, GlobalReads: []string{".kiro/skills"},
 		Precedence: ProjectWins, Home: ".kiro", Aliases: []string{"kiro-cli"}},
 	{ID: "cursor", Name: "Cursor",
 		ProjectReads: []string{store, ".cursor/skills", ".claude/skills", ".codex/skills"},
-		GlobalReads:  []string{store, ".cursor/skills", ".claude/skills", ".codex/skills"}, Home: ".cursor"},
+		GlobalReads:  []string{store, ".cursor/skills", ".claude/skills", ".codex/skills"}, Home: ".cursor",
+		SubagentDir: ".cursor/agents", GlobalSubagentDir: ".cursor/agents"},
 	{ID: "codex", Name: "Codex", ProjectReads: []string{store}, GlobalReads: []string{store}, Home: ".codex"},
 	{ID: "gemini", Name: "Gemini CLI", GlobalDir: ".gemini/skills",
 		ProjectReads: []string{store}, GlobalReads: []string{".gemini/skills"}, Home: ".gemini", Aliases: []string{"gemini-cli"}},

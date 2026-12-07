@@ -703,6 +703,9 @@ func (a *app) showStatus(p *project.Project, st *project.Status, managed bool) {
 		for _, id := range sortedKeys(s.Links) {
 			links = append(links, id+":"+string(s.Links[id]))
 		}
+		for _, id := range sortedKeys(s.Subagents) {
+			links = append(links, id+"-subagents:"+string(s.Subagents[id]))
+		}
 		committed := ""
 		if s.Committed {
 			committed = "  committed"

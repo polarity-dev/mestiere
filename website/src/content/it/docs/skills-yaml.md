@@ -41,6 +41,7 @@ registries:
 | `registries.<name>.ref` | te | Branch, tag o commit da seguire. Di default è il branch di default del registry. |
 | `registries.<name>.layout` | mestiere | `skills` per un repository pubblicato per `npx skills`; assente per un registry di mestiere. Lo scrive una sola volta `registry add`. |
 | `registries.<name>.path` | mestiere, te | Solo con `layout: skills`. La cartella del registry che contiene le skill (di default `skills`), o una mappa da agenti a cartelle quando gli agenti hanno [copie proprie](/docs/registries/#one-copy-per-agent). Lo scrive una sola volta `registry add`. |
+| `registries.<name>.subagents` | mestiere, te | Solo con `layout: skills`. Agenti associati alla cartella del registry che contiene i [subagent](/docs/registries/#subagents) con il nome delle sue skill, come `claude: .claude/agents`. Lo scrive una sola volta `registry add`. |
 | `registries.<name>.install` | te | Namespace (`frontend`) e skill (`backend/db-migrations`) da installare. Con `layout: skills`, nomi di skill. |
 | `registries.<name>.exclude` | te | Skill di un namespace installato da saltare. Non si usa con `layout: skills`. |
 | `registries.<name>.lock` | mestiere | Skill risolte: percorso nel registry, commit e hash del contenuto. Non modificarlo mai. |
@@ -77,6 +78,7 @@ Ogni voce sotto `lock` ha come chiave il nome installato, `<namespace>-<skill>`,
 - `commit`: il commit del registry a cui è stata risolta.
 - `tree`: l'ID del tree git della cartella installata. Cambia solo quando cambia il contenuto di quella skill, ed è così che `outdated` ignora i commit che non toccano una skill.
 - `agents`: solo per gli agenti con una copia propria, il suo `path` e il suo `tree`.
+- `subagents`: per agente, la cartella del registry e il tree dei file di subagent con il nome della skill.
 
 `add` e `update` scrivono il lock. `sync` installa esattamente quello che indica.
 
