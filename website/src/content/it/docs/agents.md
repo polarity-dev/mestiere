@@ -23,6 +23,8 @@ Un agente, o harness, è uno strumento di coding che legge le skill. mestiere sa
 
 Elenca in `agents` quelli che hanno bisogno di link. Gli agenti che leggono `.agents/skills/` vedono le skill del progetto senza impostazioni. Anche gli ID tra parentesi sono accettati.
 
+Claude Code e Cursor caricano anche i subagent, da `.claude/agents/` e `.cursor/agents/` (e dalle stesse cartelle sotto `~`). Quando un registry pubblica dei subagent insieme a una skill, mestiere li installa lì per gli agenti elencati in `agents`: vedi [Subagent](/docs/registries/#subagents).
+
 ## Cambia gli agenti di un progetto {#change-the-agents-of-a-project}
 
 Modifica `agents` in `skills.yaml`, poi sincronizza:
