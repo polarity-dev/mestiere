@@ -82,6 +82,15 @@ func (s Spec) RegistryPath() string {
 	return "skills/" + s.Namespace + "/" + s.InstalledName()
 }
 
+// PathIn is RegistryPath for a registry that keeps plain skills under root,
+// such as .agents/skills. Namespaced skills always live under skills/.
+func (s Spec) PathIn(root string) string {
+	if s.IsPlain() && root != "" {
+		return root + "/" + s.Skill
+	}
+	return s.RegistryPath()
+}
+
 // V1Path is skills/<ns>/<skill>, where mestiere 1.0 kept a skill. Registries
 // can't use it any more, but 1.0 locks and installs still come from it.
 func (s Spec) V1Path() string {
@@ -209,9 +218,9 @@ func ParsePlain(raw string) (Spec, error) {
 	return Spec{Skill: name}, nil
 }
 
-// ParsePlainPath maps skills/<skill>, a plain skill's registry path, to its spec.
-func ParsePlainPath(path string) (Spec, bool) {
-	name, ok := strings.CutPrefix(path, "skills/")
+// ParsePlainPath maps <root>/<skill>, a plain skill's registry path, to its spec.
+func ParsePlainPath(root, path string) (Spec, bool) {
+	name, ok := strings.CutPrefix(path, root+"/")
 	if !ok || strings.Contains(name, "/") {
 		return Spec{}, false
 	}

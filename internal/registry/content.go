@@ -125,7 +125,8 @@ func (m *Mirror) Materialize(commit string, spec naming.Spec) (*Content, error) 
 }
 
 // MaterializeAt is Materialize for a skill stored at skillPath, which differs
-// from spec.RegistryPath() in commits made before mestiere 1.1.
+// from spec.RegistryPath() in commits made before mestiere 1.1, and for plain
+// skills kept outside skills/ or in an agent's own copy.
 func (m *Mirror) MaterializeAt(commit string, spec naming.Spec, skillPath string) (*Content, error) {
 	skillTree, err := m.TreeAt(commit, skillPath)
 	if err != nil {
@@ -135,10 +136,19 @@ func (m *Mirror) MaterializeAt(commit string, spec naming.Spec, skillPath string
 	if err != nil && !errors.Is(err, ErrNotFound) {
 		return nil, err
 	}
-	return m.materialize(spec, skillTree, sharedTree)
+	return m.materialize(spec, plainRoot(spec, skillPath), skillTree, sharedTree)
 }
 
-func (m *Mirror) materialize(spec naming.Spec, skillTree, sharedTree string) (*Content, error) {
+// plainRoot is the folder holding a plain skill stored at skillPath, or ""
+// for a namespaced skill, whose links resolve against its registry path.
+func plainRoot(spec naming.Spec, skillPath string) string {
+	if spec.IsPlain() {
+		return path.Dir(skillPath)
+	}
+	return ""
+}
+
+func (m *Mirror) materialize(spec naming.Spec, root, skillTree, sharedTree string) (*Content, error) {
 	key := [2]string{skillTree, sharedTree}
 	if c, ok := m.contents[key]; ok {
 		return c, nil
@@ -158,7 +168,7 @@ func (m *Mirror) materialize(spec naming.Spec, skillTree, sharedTree string) (*C
 		return nil, err
 	}
 
-	skillPath, sharedPath := spec.RegistryPath(), naming.SharedPath(spec.Namespace)
+	skillPath, sharedPath := spec.PathIn(root), naming.SharedPath(spec.Namespace)
 	var shared map[string]rawEntry
 	loadShared := func() error {
 		if shared != nil {
@@ -274,12 +284,13 @@ func expandShared(spec naming.Spec, at, rel string, shared map[string]rawEntry) 
 	return out, nil
 }
 
-// Descriptions returns the SKILL.md description of each spec at commit.
-// Skills whose SKILL.md is missing or unparsable are left out.
-func (m *Mirror) Descriptions(commit string, specs []naming.Spec) (map[naming.Spec]string, error) {
+// Descriptions returns the SKILL.md description of each spec at commit, with
+// plain skills read from root. Skills whose SKILL.md is missing or unparsable
+// are left out.
+func (m *Mirror) Descriptions(commit string, specs []naming.Spec, root string) (map[naming.Spec]string, error) {
 	paths := make([]string, len(specs))
 	for i, s := range specs {
-		paths[i] = s.RegistryPath() + "/SKILL.md"
+		paths[i] = s.PathIn(root) + "/SKILL.md"
 	}
 	files, err := m.readPaths(commit, paths)
 	if err != nil {
@@ -407,15 +418,31 @@ func writeEntry(dest string, e fsx.Entry, data []byte) error {
 	}
 }
 
+type historyKey struct {
+	spec naming.Spec
+	path string
+}
+
 // HistoricalTrees returns the installed tree ID of every version spec has had
 // on any branch or tag. A directory whose hash is in this set is identical to
 // a published version, which is what makes it safe to replace or delete.
 func (m *Mirror) HistoricalTrees(spec naming.Spec) (map[string]bool, error) {
-	if trees, ok := m.history[spec]; ok {
+	return m.HistoricalTreesAt(spec, spec.RegistryPath())
+}
+
+// HistoricalTreesAt is HistoricalTrees for a plain skill stored at skillPath.
+// Namespaced skills always use their registry path, so skillPath is ignored.
+func (m *Mirror) HistoricalTreesAt(spec naming.Spec, skillPath string) (map[string]bool, error) {
+	root := plainRoot(spec, skillPath)
+	key := historyKey{spec, root}
+	if trees, ok := m.history[key]; ok {
 		return trees, nil
 	}
 	// The V1Path keeps installs made by mestiere 1.0 recognizable as published.
-	skillPath, v1Path, sharedPath := spec.RegistryPath(), spec.V1Path(), naming.SharedPath(spec.Namespace)
+	skillPath, v1Path, sharedPath := spec.PathIn(root), spec.V1Path(), naming.SharedPath(spec.Namespace)
+	if spec.IsPlain() {
+		v1Path = skillPath
+	}
 	// --full-history keeps commits on side branches that default history
 	// simplification would prune, since a ref may have installed from them.
 	out, err := gitx.Run(m.Dir, "rev-list", "--all", "--full-history", "--", skillPath, v1Path, sharedPath)
@@ -448,7 +475,7 @@ func (m *Mirror) HistoricalTrees(spec naming.Spec) (map[string]bool, error) {
 				continue
 			}
 			seen[pair] = true
-			c, err := m.materialize(spec, pair[0], pair[1])
+			c, err := m.materialize(spec, root, pair[0], pair[1])
 			var contentErr *ContentError
 			if errors.As(err, &contentErr) {
 				continue // never installable, so nothing on disk can match it
@@ -463,8 +490,8 @@ func (m *Mirror) HistoricalTrees(spec naming.Spec) (map[string]bool, error) {
 		}
 	}
 	if m.history == nil {
-		m.history = map[naming.Spec]map[string]bool{}
+		m.history = map[historyKey]map[string]bool{}
 	}
-	m.history[spec] = trees
+	m.history[key] = trees
 	return trees, nil
 }

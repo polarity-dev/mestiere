@@ -86,7 +86,7 @@ mestiere registry add polarity git@github.com:your-org/skills.git --ref main
 
 Per default `--ref` è il branch di default del registry.
 
-`registry add` scarica il registry e ne riconosce la struttura. Un repository senza `registry.yaml` nella root e con almeno un `skills/<name>/SKILL.md` è un repository pubblicato per `npx skills`, e `skills.yaml` riceve `layout: skills`. Vedi [Skill dai repository vercel/skills](/docs/registries/#skills-from-vercelskills-repositories).
+`registry add` scarica il registry e ne riconosce la struttura. Un repository senza `registry.yaml` nella root e con almeno un `skills/<name>/SKILL.md` o un `.agents/skills/<name>/SKILL.md` è un repository pubblicato per `npx skills`, e `skills.yaml` riceve `layout: skills`. Vedi [Skill dai repository vercel/skills](/docs/registries/#skills-from-vercelskills-repositories).
 
 ### mestiere registry remove {#mestiere-registry-remove}
 

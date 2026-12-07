@@ -64,9 +64,15 @@ A registry has one of two layouts, recorded per registry in `skills.yaml`:
 | Layout | Recognized by | Skills | Installed name |
 |---|---|---|---|
 | mestiere (default) | `registry.yaml` at the root | `skills/<ns>/<ns>-<skill>/` | `<ns>-<skill>` |
-| `skills` | no `registry.yaml`, at least one `skills/<name>/SKILL.md` | `skills/<name>/` | `<name>` |
+| `skills` | no `registry.yaml`, at least one `skills/<name>/SKILL.md` or `.agents/skills/<name>/SKILL.md` | `<path>/<name>/` | `<name>` |
 
 `registry add` detects the layout once and writes it; it isn't re-detected later. In code, a skill of the `skills` layout is a `naming.Spec` with an empty namespace, so resolving, locking, syncing and the history check share one path. A `skills` registry has no `_shared` folder, so links leaving a skill are rejected as they are anywhere else.
+
+## Agent copies
+
+A `skills` registry can ship a different copy of a skill per agent, such as `.claude/skills/<name>` next to `.agents/skills/<name>`. `path` in `skills.yaml` maps `agents`, the store, and agent IDs to registry folders; `registry add` fills it with the agent folders that hold a skill of the same name.
+
+The store copy is always installed into `.agents/skills`. An agent whose copy exists and differs gets it as a real folder in its own skills folder instead of a link, and the lock records its `path` and `tree` under `agents`. Every safety check uses the copy the folder is supposed to hold. A folder counts as published when it matches any copy's history, so it can switch between a link and an own copy when the registry adds or drops one. Agents that read `.agents/skills` directly, such as Codex, always get the store copy.
 
 Registries with the `skills` layout are often whole projects. Their mirror is a partial clone (`--filter=blob:none`) of the one branch or tag in `ref`: commits and trees come down at once, and git fetches file contents when a skill is read. The history check walks that ref only, which covers every version this project can have installed from it.
 

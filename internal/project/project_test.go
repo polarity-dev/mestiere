@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 	"testing"
@@ -405,7 +406,7 @@ func TestAddNamespaceAfterOneOfItsSkills(t *testing.T) {
 	if !f.exists(".agents/skills/frontend-react-patterns/SKILL.md") {
 		t.Fatal("rest of the namespace not installed")
 	}
-	if got := f.reopen().Manifest.Registry("polarity").Lock["frontend-forms"]; got != pinned {
+	if got := f.reopen().Manifest.Registry("polarity").Lock["frontend-forms"]; !reflect.DeepEqual(got, pinned) {
 		t.Fatalf("already locked skill moved: %+v", got)
 	}
 }
@@ -1233,5 +1234,115 @@ func TestShadowsAdoptAndPrune(t *testing.T) {
 	trash, _ := TrashDir()
 	if found, _ := filepath.Glob(filepath.Join(trash, "*", ".kiro/skills/frontend-forms/SKILL.md")); len(found) != 1 {
 		t.Fatalf("trash content: %v", found)
+	}
+}
+
+// TestAgentCopies covers a project that ships one copy of a skill per agent,
+// such as pbakaus/impeccable: .agents/skills/<name> for the store and
+// .claude/skills/<name> for Claude Code.
+func TestAgentCopies(t *testing.T) {
+	testutil.Isolate(t)
+	reg := testutil.NewRegistry(t)
+	reg.Remove("registry.yaml")
+	skill := func(dir, body string) {
+		reg.Write(dir+"/design/SKILL.md", "---\nname: design\ndescription: Design.\n---\n"+body+"\n")
+	}
+	skill(".agents/skills", "generic v1")
+	skill(".claude/skills", "claude v1")
+	skill(".kiro/skills", "generic v1") // identical to the store copy, so Kiro gets a link
+	reg.Commit("v1")
+
+	dir := filepath.Join(t.TempDir(), "project")
+	testutil.InitRepo(t, dir)
+	p, _, err := Init(dir, []string{"claude", "kiro"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.AddRegistry("design", reg.Dir, ""); err != nil {
+		t.Fatal(err)
+	}
+	f := &fixture{t: t, reg: reg, dir: dir, p: p}
+	want := map[string]string{"agents": ".agents/skills", "claude": ".claude/skills", "kiro": ".kiro/skills"}
+	if got := f.reopen().Manifest.Registry("design").Paths; !reflect.DeepEqual(got, want) {
+		t.Fatalf("paths = %v", got)
+	}
+
+	requireClean(t, mustReport(t)(f.reopen().Add("", []string{"design"}, false)))
+	if !strings.Contains(f.read(".agents/skills/design/SKILL.md"), "generic v1") {
+		t.Fatal("store copy not installed")
+	}
+	if info, err := os.Lstat(f.path(".claude/skills/design")); err != nil || !info.IsDir() || !strings.Contains(f.read(".claude/skills/design/SKILL.md"), "claude v1") {
+		t.Fatalf("Claude's copy not installed as a folder: %v", err)
+	}
+	if info, err := os.Lstat(f.path(".kiro/skills/design")); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("Kiro should link to the store copy: %v", err)
+	}
+	e := f.reopen().Manifest.Registry("design").Lock["design"]
+	if e.Path != ".agents/skills/design" || len(e.Agents) != 1 || e.Agents["claude"].Tree != reg.Tree(".claude/skills/design") {
+		t.Fatalf("lock = %+v", e)
+	}
+	requireClean(t, f.sync(SyncOptions{}))
+	if st, err := f.reopen().Status(); err != nil || st.Skills[0].Links["claude"] != StateOK {
+		t.Fatalf("status = %+v, %v", st, err)
+	}
+
+	testutil.WriteFile(t, f.path(".claude/skills/design/SKILL.md"), "edited", 0o644)
+	if r, _ := f.reopen().Sync(SyncOptions{}); !r.Failed() {
+		t.Fatal("sync overwrote a local edit in Claude's copy")
+	}
+	requireClean(t, f.sync(SyncOptions{Force: true}))
+
+	skill(".claude/skills", "claude v2")
+	reg.Commit("v2")
+	_, r, err := f.reopen().Update(nil, false)
+	requireClean(t, mustReport(t)(r, err))
+	if !strings.Contains(f.read(".claude/skills/design/SKILL.md"), "claude v2") {
+		t.Fatal("update didn't install Claude's v2")
+	}
+
+	// Without its path, Claude's published copy is replaced by a link.
+	m := f.reopen()
+	delete(m.Manifest.Registry("design").Paths, "claude")
+	if err := m.Save(); err != nil {
+		t.Fatal(err)
+	}
+	requireClean(t, f.sync(SyncOptions{}))
+	if info, err := os.Lstat(f.path(".claude/skills/design")); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("Claude's copy wasn't replaced by a link: %v", err)
+	}
+
+	requireClean(t, mustReport(t)(f.reopen().Remove([]string{"design"}, false)))
+	for _, d := range []string{".agents", ".claude", ".kiro"} {
+		if f.exists(d + "/skills/design") {
+			t.Fatalf("%s/skills/design left behind", d)
+		}
+	}
+}
+
+func TestPathSetting(t *testing.T) {
+	testutil.Isolate(t)
+	reg := testutil.NewRegistry(t)
+	reg.Remove("registry.yaml")
+	reg.Write("README.md", "no skills")
+	reg.Commit("empty")
+	dir := filepath.Join(t.TempDir(), "project")
+	testutil.InitRepo(t, dir)
+	p, _, err := Init(dir, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.AddRegistry("empty", reg.Dir, ""); err == nil || !strings.Contains(err.Error(), "no skills") {
+		t.Fatalf("a registry without skills was added: %v", err)
+	}
+	for _, tc := range []struct{ yaml, err string }{
+		{"path: .agents/skills\n", "applies only to the skills layout"},
+		{"layout: skills\n    path: {agents: ../skills}\n", "relative folder"},
+		{"layout: skills\n    path: {codex: .codex/skills}\n", "can't have a copy of its own"},
+		{"layout: skills\n    path: {claude-code: .claude/skills}\n", "unknown agent"},
+	} {
+		testutil.WriteFile(t, filepath.Join(dir, "skills.yaml"), "version: 1\nagents: []\nregistries:\n  r:\n    url: x\n    "+tc.yaml+"    install: []\n", 0o644)
+		if _, err := Open(dir); err == nil || !strings.Contains(err.Error(), tc.err) {
+			t.Errorf("%q: err = %v, want %q", tc.yaml, err, tc.err)
+		}
 	}
 }

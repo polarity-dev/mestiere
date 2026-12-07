@@ -1,6 +1,7 @@
 package project
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -141,7 +142,7 @@ func (s *syncer) run() {
 func (s *syncer) ensureCanonical(m managed) {
 	dir := filepath.Join(s.p.canonicalDir(), m.name)
 	rel := s.p.rel(dir)
-	install := func() error { return s.install(m, dir) }
+	install := func() error { return s.install(m, dir, m.entry.Path, m.entry.Tree) }
 	info, err := os.Lstat(dir)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -186,7 +187,8 @@ func (s *syncer) fail(name, format string, args ...any) {
 	s.r.Problem(format, args...)
 }
 
-func (s *syncer) install(m managed, dir string) error {
+// install writes the copy of m stored at skillPath, which must hash to tree, into dir.
+func (s *syncer) install(m managed, dir, skillPath, tree string) error {
 	mirror, err := s.p.mirror(m.reg)
 	if err != nil {
 		return err
@@ -200,21 +202,21 @@ func (s *syncer) install(m managed, dir string) error {
 				registry.Short(m.entry.Commit), m.reg.Name, m.name)
 		}
 	}
-	spec, ok := lockedSpec(m.name, m.entry)
+	spec, ok := lockedSpec(m.reg, m.name, m.entry)
 	if !ok {
 		return fmt.Errorf("lock entry path %q doesn't match %s", m.entry.Path, m.name)
 	}
-	content, err := mirror.MaterializeAt(m.entry.Commit, spec, m.entry.Path)
+	content, err := mirror.MaterializeAt(m.entry.Commit, spec, skillPath)
 	if err != nil {
 		return err
 	}
-	if content.Legacy != nil && content.Legacy.Tree == m.entry.Tree {
+	if content.Legacy != nil && content.Legacy.Tree == tree {
 		// shortcut: a 1.0 lock gets its README.md installed, until `mestiere update` relocks it.
 		content = content.Legacy
 	}
-	if content.Tree != m.entry.Tree {
+	if content.Tree != tree {
 		return fmt.Errorf("%s at %s doesn't match the locked tree %s; the lock was edited or the registry rewritten (run `mestiere update %s`)",
-			m.entry.Path, registry.Short(m.entry.Commit), registry.Short(m.entry.Tree), m.name)
+			skillPath, registry.Short(m.entry.Commit), registry.Short(tree), m.name)
 	}
 	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
 		return err
@@ -243,6 +245,10 @@ func (s *syncer) ensureHarness(a agents.Agent, m managed) {
 	if s.failed[m.name] {
 		return
 	}
+	if _, _, own := m.copyFor(a.ID); own {
+		s.ensureOwnCopy(a, m)
+		return
+	}
 	dst := filepath.Join(s.p.agentDir(a), m.name)
 	src := filepath.Join(s.p.canonicalDir(), m.name)
 	rel := s.p.rel(dst)
@@ -263,7 +269,7 @@ func (s *syncer) ensureHarness(a agents.Agent, m managed) {
 		}
 		s.do("relink "+rel, place)
 	case info.IsDir():
-		st := s.classify(dst, m)
+		st := s.classifyFor(a.ID, dst, m)
 		if st == stateCurrent && s.mode() == LinkCopy {
 			return
 		}
@@ -275,6 +281,52 @@ func (s *syncer) ensureHarness(a agents.Agent, m managed) {
 	default:
 		if s.opts.Force {
 			s.do("replace "+rel, place)
+		} else {
+			s.r.Problem("%s exists but isn't a directory; remove it or use --force", rel)
+		}
+	}
+}
+
+// ensureOwnCopy installs the copy the registry publishes for agent a, in place
+// of the link to the store, with the same safety checks as the store copy.
+func (s *syncer) ensureOwnCopy(a agents.Agent, m managed) {
+	dst := filepath.Join(s.p.agentDir(a), m.name)
+	rel := s.p.rel(dst)
+	skillPath, tree, _ := m.copyFor(a.ID)
+	install := func() error { return s.install(m, dst, skillPath, tree) }
+	info, err := os.Lstat(dst)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		s.do(fmt.Sprintf("install %s's copy of %s at %s", a.Name, m.name, registry.Short(m.entry.Commit)), install)
+	case err != nil:
+		s.r.Problem("%s: %v", rel, err)
+	case info.Mode()&fs.ModeSymlink != 0:
+		if s.isStoreLink(dst) || isBroken(dst) || s.opts.Force {
+			s.do(fmt.Sprintf("replace link %s with %s's copy", rel, a.Name), install)
+		} else {
+			s.r.Problem("%s is a symlink to somewhere else; remove it or use --force", rel)
+		}
+	case info.IsDir():
+		switch s.classifyFor(a.ID, dst, m) {
+		case stateCurrent:
+		case statePublished:
+			s.do(fmt.Sprintf("update %s to %s", rel, registry.Short(m.entry.Commit)), install)
+		case stateUnverifiable:
+			if s.opts.Force {
+				s.do("overwrite "+rel, install)
+			} else {
+				s.r.Problem("%s differs from the lock and the registry cache isn't available to check it; use --force to overwrite", rel)
+			}
+		default:
+			if s.opts.Force {
+				s.do("overwrite local changes in "+rel, install)
+			} else {
+				s.r.Problem("%s has local changes; use --force to overwrite them", rel)
+			}
+		}
+	default:
+		if s.opts.Force {
+			s.do("replace "+rel, install)
 		} else {
 			s.r.Problem("%s exists but isn't a directory; remove it or use --force", rel)
 		}
@@ -394,7 +446,7 @@ func (s *syncer) cleanHarness(a agents.Agent, configured bool) {
 			var st contentState
 			switch {
 			case isDesired:
-				st = s.classify(p, m)
+				st = s.classifyFor(a.ID, p, m)
 			case s.p.wasInstalled(name):
 				st = s.publishedByName(name, p)
 			default:
@@ -434,27 +486,58 @@ func (s *syncer) hash(dir string, format fsx.ObjectFormat) (string, error) {
 	return h, nil
 }
 
+// classify checks dir against the store copy of m.
 func (s *syncer) classify(dir string, m managed) contentState {
-	h, err := s.hash(dir, fsx.FormatOf(m.entry.Tree))
+	return s.classifyFor(agents.CanonicalID, dir, m)
+}
+
+// classifyFor checks dir against the copy of m that agent installs.
+func (s *syncer) classifyFor(agent, dir string, m managed) contentState {
+	_, tree, _ := m.copyFor(agent)
+	h, err := s.hash(dir, fsx.FormatOf(tree))
 	if err != nil {
 		return stateForeign
 	}
-	if h == m.entry.Tree {
+	if h == tree {
 		return stateCurrent
 	}
-	spec, ok := lockedSpec(m.name, m.entry)
+	spec, ok := lockedSpec(m.reg, m.name, m.entry)
 	if !ok {
 		return stateForeign
 	}
-	return s.published(m.reg, spec, dir)
+	// Any published copy counts, so a folder moves between the store copy and
+	// an agent's own when the registry adds or drops one.
+	st := s.publishedAnywhere(m.reg, spec, dir)
+	if a, ok := agents.Lookup(agent); st == stateForeign && ok && m.reg.Flat() {
+		// The agent's folder in the registry, for a copy installed before its path was dropped from skills.yaml.
+		if folder := cmp.Or(a.Dir, a.GlobalDir); folder != "" && folder != m.reg.Root() {
+			st = s.published(m.reg, spec, spec.PathIn(folder), dir)
+		}
+	}
+	return st
 }
 
-// published checks dir against every version spec has had in the registry.
+// publishedAnywhere is published for every registry path that holds a copy of spec.
+func (s *syncer) publishedAnywhere(reg *manifest.Registry, spec naming.Spec, dir string) contentState {
+	result := stateForeign
+	for _, skillPath := range copyPaths(reg, spec) {
+		switch s.published(reg, spec, skillPath, dir) {
+		case statePublished:
+			return statePublished
+		case stateUnverifiable:
+			result = stateUnverifiable
+		}
+	}
+	return result
+}
+
+// published checks dir against every version spec has had in the registry at
+// skillPath.
 //
 // The mirror is fetched only when it doesn't exist: every directory this
 // machine installed came through the mirror, so its history already contains
 // those versions.
-func (s *syncer) published(reg *manifest.Registry, spec naming.Spec, dir string) contentState {
+func (s *syncer) published(reg *manifest.Registry, spec naming.Spec, skillPath, dir string) contentState {
 	mirror, err := s.p.mirror(reg)
 	if err != nil {
 		return stateUnverifiable
@@ -464,7 +547,7 @@ func (s *syncer) published(reg *manifest.Registry, spec naming.Spec, dir string)
 			return stateUnverifiable
 		}
 	}
-	trees, err := mirror.HistoricalTrees(spec)
+	trees, err := mirror.HistoricalTreesAt(spec, skillPath)
 	if err != nil {
 		return stateUnverifiable
 	}
@@ -497,7 +580,7 @@ func (s *syncer) publishedByName(name, dir string) contentState {
 			if spec.IsNamespace() {
 				continue
 			}
-			switch s.published(reg, spec, dir) {
+			switch s.publishedAnywhere(reg, spec, dir) {
 			case statePublished:
 				return statePublished
 			case stateUnverifiable:
@@ -506,6 +589,17 @@ func (s *syncer) publishedByName(name, dir string) contentState {
 		}
 	}
 	return result
+}
+
+// copyPaths lists every registry path that holds a copy of spec: the store
+// copy first, then each agent's own.
+func copyPaths(reg *manifest.Registry, spec naming.Spec) []string {
+	out := []string{spec.PathIn(reg.Root())}
+	roots := reg.AgentRoots()
+	for _, id := range sortedKeys(roots) {
+		out = append(out, spec.PathIn(roots[id]))
+	}
+	return out
 }
 
 func (s *syncer) isStoreLink(p string) bool {

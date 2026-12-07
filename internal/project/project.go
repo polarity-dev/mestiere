@@ -2,6 +2,7 @@
 package project
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -249,6 +250,9 @@ func (p *Project) validate() error {
 		default:
 			return fmt.Errorf("registry %s: layout must be %q or unset, got %q", reg.Name, manifest.LayoutSkills, reg.Layout)
 		}
+		if err := validatePaths(reg); err != nil {
+			return fmt.Errorf("registry %s: path: %w", reg.Name, err)
+		}
 		for _, raw := range reg.Install {
 			if _, err := entrySpec(reg, raw); err != nil {
 				return fmt.Errorf("registry %s: install %q: %w", reg.Name, raw, err)
@@ -262,6 +266,31 @@ func (p *Project) validate() error {
 			if spec.IsNamespace() {
 				return fmt.Errorf("registry %s: exclude %q must name a single skill as <namespace>/<skill>", reg.Name, raw)
 			}
+		}
+	}
+	return nil
+}
+
+// validatePaths checks a registry's path setting: plain relative folders, for
+// the store and for agents that get a folder of their own in some scope.
+func validatePaths(reg *manifest.Registry) error {
+	if len(reg.Paths) > 0 && !reg.Flat() {
+		return fmt.Errorf("applies only to the %s layout; mestiere registries keep skills under skills/", manifest.LayoutSkills)
+	}
+	for _, id := range sortedKeys(reg.Paths) {
+		dir := reg.Paths[id]
+		if dir == "" || path.IsAbs(dir) || path.Clean(dir) != dir || dir == ".." || strings.HasPrefix(dir, "../") {
+			return fmt.Errorf("%s: %q must be a relative folder such as .agents/skills", id, dir)
+		}
+		if id == manifest.StoreAgent {
+			continue
+		}
+		a, ok := agents.Lookup(id)
+		if !ok || a.ID != id {
+			return fmt.Errorf("unknown agent %q (supported: %v)", id, append([]string{manifest.StoreAgent}, agents.HarnessIDs()...))
+		}
+		if a.Dir == "" && a.GlobalDir == "" {
+			return fmt.Errorf("%s reads .agents/skills, so it can't have a copy of its own", a.Name)
 		}
 	}
 	return nil
@@ -422,7 +451,7 @@ func (p *Project) Catalog(name string) (map[string][]string, error) {
 // catalogAt lists reg's skills at commit by namespace; plain skills are under "".
 func catalogAt(reg *manifest.Registry, m *registry.Mirror, commit string) (map[string][]string, error) {
 	if reg.Flat() {
-		return m.PlainCatalog(commit)
+		return m.PlainCatalog(commit, reg.Root())
 	}
 	return m.Catalog(commit)
 }
@@ -485,7 +514,7 @@ func (p *Project) Browse(name string) (*Listing, error) {
 	if err != nil {
 		return nil, err
 	}
-	descriptions, err := m.Descriptions(commit, specs)
+	descriptions, err := m.Descriptions(commit, specs, reg.Root())
 	if err != nil {
 		return nil, err
 	}
@@ -524,10 +553,16 @@ func (p *Project) AddRegistry(name, url, ref string) error {
 	return p.Save()
 }
 
+// plainRoots are the folders, tried in order, where a registry without
+// registry.yaml keeps the skills installed into the store.
+var plainRoots = []string{"skills", ".agents/skills"}
+
 // detectLayout fetches a new registry and records whether it has the
-// vercel/skills layout: no registry.yaml, and skills at skills/<name>/SKILL.md.
-// It looks through a followed mirror first, so a large project such as
-// vercel/next.js is never mirrored in full.
+// vercel/skills layout: no registry.yaml, and skills at <root>/<name>/SKILL.md
+// for one of plainRoots. It also records the agents whose skills folder holds
+// copies of the same skills, such as .claude/skills. It looks through a
+// followed mirror first, so a large project such as vercel/next.js is never
+// mirrored in full.
 func (p *Project) detectLayout(reg *manifest.Registry) error {
 	if p.Offline {
 		return nil
@@ -544,13 +579,23 @@ func (p *Project) detectLayout(reg *manifest.Registry) error {
 		return err
 	}
 	if !isMestiere {
-		catalog, err := m.PlainCatalog(commit)
-		if err != nil {
-			return err
-		}
-		if len(catalog[""]) > 0 {
+		for _, root := range plainRoots {
+			catalog, err := m.PlainCatalog(commit, root)
+			if err != nil {
+				return err
+			}
+			if len(catalog[""]) == 0 {
+				continue
+			}
+			paths, err := agentCopies(m, commit, root, catalog[""])
+			if err != nil {
+				return err
+			}
+			reg.Paths = paths
 			return nil
 		}
+		reg.Layout = ""
+		return fmt.Errorf("registry %s has no registry.yaml and no skills in skills/ or .agents/skills/", reg.Name)
 	}
 	reg.Layout = ""
 	delete(p.mirrors, p.resolveURL(reg.URL))
@@ -559,6 +604,34 @@ func (p *Project) detectLayout(reg *manifest.Registry) error {
 		return os.RemoveAll(m.Dir)
 	}
 	return nil
+}
+
+// agentCopies returns the path setting for a registry whose store skills are
+// under root: nil for the default, otherwise root plus every agent folder
+// that has a copy of at least one of skills.
+func agentCopies(m *registry.Mirror, commit, root string, skills []string) (map[string]string, error) {
+	paths := map[string]string{}
+	for _, a := range agents.Harnesses() {
+		dir := cmp.Or(a.Dir, a.GlobalDir)
+		if dir == "" || dir == root {
+			continue
+		}
+		catalog, err := m.PlainCatalog(commit, dir)
+		if err != nil {
+			return nil, err
+		}
+		for _, s := range catalog[""] {
+			if contains(skills, s) {
+				paths[a.ID] = dir
+				break
+			}
+		}
+	}
+	if len(paths) == 0 && root == "skills" {
+		return nil, nil
+	}
+	paths[manifest.StoreAgent] = root
+	return paths, nil
 }
 
 func contains(list []string, s string) bool {

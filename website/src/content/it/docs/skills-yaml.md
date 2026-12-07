@@ -40,6 +40,7 @@ registries:
 | `registries.<name>.url` | te | URL git del registry: SSH, HTTPS o un percorso locale. |
 | `registries.<name>.ref` | te | Branch, tag o commit da seguire. Di default è il branch di default del registry. |
 | `registries.<name>.layout` | mestiere | `skills` per un repository pubblicato per `npx skills`; assente per un registry di mestiere. Lo scrive una sola volta `registry add`. |
+| `registries.<name>.path` | mestiere, te | Solo con `layout: skills`. La cartella del registry che contiene le skill (di default `skills`), o una mappa da agenti a cartelle quando gli agenti hanno [copie proprie](/docs/registries/#one-copy-per-agent). Lo scrive una sola volta `registry add`. |
 | `registries.<name>.install` | te | Namespace (`frontend`) e skill (`backend/db-migrations`) da installare. Con `layout: skills`, nomi di skill. |
 | `registries.<name>.exclude` | te | Skill di un namespace installato da saltare. Non si usa con `layout: skills`. |
 | `registries.<name>.lock` | mestiere | Skill risolte: percorso nel registry, commit e hash del contenuto. Non modificarlo mai. |
@@ -55,7 +56,7 @@ Quando riscrive il file, mestiere conserva i tuoi commenti e l'ordine delle chia
 | Struttura | Riconosciuta da | Skill | Nome installato |
 |---|---|---|---|
 | mestiere (default) | `registry.yaml` nella root | `skills/<ns>/<ns>-<skill>/` | `<ns>-<skill>` |
-| `skills` | nessun `registry.yaml`, almeno un `skills/<name>/SKILL.md` | `skills/<name>/` | `<name>` |
+| `skills` | nessun `registry.yaml`, almeno un `skills/<name>/SKILL.md` o un `.agents/skills/<name>/SKILL.md` | `<path>/<name>/` | `<name>` |
 
 ```yaml
 registries:
@@ -75,6 +76,7 @@ Ogni voce sotto `lock` ha come chiave il nome installato, `<namespace>-<skill>`,
 - `path`: dove si trova la skill nel registry.
 - `commit`: il commit del registry a cui è stata risolta.
 - `tree`: l'ID del tree git della cartella installata. Cambia solo quando cambia il contenuto di quella skill, ed è così che `outdated` ignora i commit che non toccano una skill.
+- `agents`: solo per gli agenti con una copia propria, il suo `path` e il suo `tree`.
 
 `add` e `update` scrivono il lock. `sync` installa esattamente quello che indica.
 

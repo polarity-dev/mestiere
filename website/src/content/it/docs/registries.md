@@ -145,7 +145,7 @@ mestiere registry show next
 mestiere add -r next next-dev-loop
 ```
 
-`registry add` esamina il repository. Se non c'è un `registry.yaml` nella root e c'è almeno un `skills/<name>/SKILL.md`, scrive `layout: skills` in `skills.yaml`:
+`registry add` esamina il repository. Se non c'è un `registry.yaml` nella root e c'è almeno un `skills/<name>/SKILL.md` o un `.agents/skills/<name>/SKILL.md`, scrive `layout: skills` in `skills.yaml`:
 
 ```yaml
 registries:
@@ -157,9 +157,33 @@ registries:
 ```
 
 - Le skill si installano con il loro nome, lo stesso nome di cartella che creerebbe `npx skills`, quindi `next-dev-loop` finisce in `.agents/skills/next-dev-loop/`.
-- Conta solo `skills/<name>/SKILL.md`. mestiere non cerca in altre cartelle e non legge `skills.sh.json` né i manifest dei plugin.
+- mestiere cerca le skill in `skills/<name>/SKILL.md`, poi in `.agents/skills/<name>/SKILL.md`. Non legge `skills.sh.json` né i manifest dei plugin.
 - `install` elenca nomi di skill. Non ci sono namespace, quindi non c'è `exclude`.
 - Il lock, `sync`, `update`, `outdated`, `doctor` e il [modello di sicurezza](/docs/how-it-works/#safety-model) funzionano come per qualsiasi registry.
 - Il mirror segue solo `ref` (il branch di default se non è impostato) e scarica il contenuto dei file solo per le skill che installi. `vercel/next.js` occupa circa 130 MB in cache invece di diversi gigabyte. `ref` deve essere un branch o un tag.
 
 Usa un URL git completo, come per qualsiasi registry. I repository privati funzionano con le tue credenziali git.
+
+### Una copia per agente {#one-copy-per-agent}
+
+Alcuni progetti pubblicano una copia diversa della skill per ogni agente, come `pbakaus/impeccable`: `.agents/skills/impeccable/` per tutti gli agenti e `.claude/skills/impeccable/` con il frontmatter e i percorsi di Claude Code. `registry add` trova le cartelle degli agenti che contengono una skill con lo stesso nome e le scrive in `path`:
+
+```yaml
+registries:
+  impeccable:
+    url: https://github.com/pbakaus/impeccable
+    layout: skills
+    path:
+      agents: .agents/skills
+      claude: .claude/skills
+      kiro: .kiro/skills
+    install:
+      - impeccable
+```
+
+- `agents` è la cartella installata in `.agents/skills/`. Ogni agente senza una cartella sua riceve un link a questa copia.
+- Un agente con una cartella riceve una copia reale da lì, come `.claude/skills/impeccable/`, invece del link. Se la sua copia è identica a quella di `agents`, o la cartella non ha la skill, riceve il link.
+- Il lock registra la copia di ogni agente, e il [modello di sicurezza](/docs/how-it-works/#safety-model) la controlla come la copia in `.agents/skills/`: una copia con modifiche locali non viene mai sovrascritta.
+- Quando c'è solo la cartella dello store, `path` è una cartella sola: `path: .agents/skills`.
+
+Puoi modificare `path` a mano. Le chiavi sono `agents` e gli ID degli agenti con una cartella propria: `claude` e `kiro` in un progetto, più `gemini`, `copilot` e `opencode` per le skill globali. Il `sync` successivo ri-blocca le skill interessate.
