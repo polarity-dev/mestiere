@@ -159,6 +159,9 @@ func lockedSpec(reg *manifest.Registry, name string, e manifest.LockEntry) (nami
 				return naming.Spec{}, false
 			}
 		}
+		if !subagentsMatch(reg, e) {
+			return naming.Spec{}, false
+		}
 		return spec, true
 	}
 	for _, v1 := range []bool{false, true} {
@@ -414,6 +417,9 @@ func (p *Project) resolveRegistry(reg *manifest.Registry, opts resolveOptions) (
 			}
 			e.Agents[id] = manifest.AgentLock{Path: own, Tree: c.Tree}
 		}
+		if e.Subagents, err = lockSubagents(m, reg, commit, skill, catalog[""]); err != nil {
+			return manifest.LockEntry{}, err
+		}
 		return e, nil
 	}
 	excluded := excludedSet(reg)
@@ -502,7 +508,7 @@ func diffLocks(reg string, old, next map[string]manifest.LockEntry) []Change {
 		switch {
 		case !ok:
 			out = append(out, Change{Registry: reg, Name: name, Kind: Added, To: e.Commit})
-		case prev.Tree != e.Tree || !maps.Equal(prev.Agents, e.Agents):
+		case prev.Tree != e.Tree || !maps.Equal(prev.Agents, e.Agents) || !maps.Equal(prev.Subagents, e.Subagents):
 			out = append(out, Change{Registry: reg, Name: name, Kind: Updated, From: prev.Commit, To: e.Commit})
 		}
 	}

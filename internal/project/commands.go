@@ -338,6 +338,7 @@ func (p *Project) uninstall(items []managed, r *Report, force bool) {
 				}
 			}
 		}
+		s.uninstallSubagents(m, force)
 	}
 }
 

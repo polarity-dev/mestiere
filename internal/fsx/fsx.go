@@ -194,6 +194,32 @@ func hashTree(dir string, format ObjectFormat) (id []byte, empty bool, err error
 	return encodeTree(format, entries), len(entries) == 0, nil
 }
 
+// FilesHash is TreeHash for a tree holding only the named regular files of
+// dir, which matches HashEntries for the same files.
+func FilesHash(dir string, names []string, format ObjectFormat) (string, error) {
+	var entries []treeEntry
+	for _, name := range names {
+		p := filepath.Join(dir, name)
+		info, err := os.Lstat(p)
+		if err != nil {
+			return "", err
+		}
+		if !info.Mode().IsRegular() {
+			return "", fmt.Errorf("%s isn't a regular file", p)
+		}
+		data, err := os.ReadFile(p)
+		if err != nil {
+			return "", err
+		}
+		mode := "100644"
+		if info.Mode().Perm()&0o111 != 0 {
+			mode = "100755"
+		}
+		entries = append(entries, treeEntry{mode, name, hashObject(format, "blob", data)})
+	}
+	return hex.EncodeToString(encodeTree(format, entries)), nil
+}
+
 func hashObject(format ObjectFormat, kind string, data []byte) []byte {
 	h := format.newHash()
 	fmt.Fprintf(h, "%s %d\x00", kind, len(data))

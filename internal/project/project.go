@@ -253,6 +253,9 @@ func (p *Project) validate() error {
 		if err := validatePaths(reg); err != nil {
 			return fmt.Errorf("registry %s: path: %w", reg.Name, err)
 		}
+		if err := validateSubagents(reg); err != nil {
+			return fmt.Errorf("registry %s: subagents: %w", reg.Name, err)
+		}
 		for _, raw := range reg.Install {
 			if _, err := entrySpec(reg, raw); err != nil {
 				return fmt.Errorf("registry %s: install %q: %w", reg.Name, raw, err)
@@ -592,7 +595,8 @@ func (p *Project) detectLayout(reg *manifest.Registry) error {
 				return err
 			}
 			reg.Paths = paths
-			return nil
+			reg.Subagents, err = subagentFolders(m, commit, catalog[""])
+			return err
 		}
 		reg.Layout = ""
 		return fmt.Errorf("registry %s has no registry.yaml and no skills in skills/ or .agents/skills/", reg.Name)

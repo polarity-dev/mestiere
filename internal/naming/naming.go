@@ -206,6 +206,18 @@ func distance(a, b string) int {
 	return prev[len(rb)]
 }
 
+// OwnsSubagent reports whether the subagent file name belongs to the skill
+// installed as name: <name>.<ext> or <name>-<anything>.
+func OwnsSubagent(name, file string) bool {
+	return strings.HasPrefix(file, name+".") || strings.HasPrefix(file, name+"-")
+}
+
+// SubagentPatterns are the .gitignore patterns for the files OwnsSubagent
+// gives name in dir.
+func SubagentPatterns(dir, name string) []string {
+	return []string{"/" + dir + "/" + name + ".*", "/" + dir + "/" + name + "-*"}
+}
+
 // ParsePlain accepts the name of a plain skill.
 func ParsePlain(raw string) (Spec, error) {
 	name := strings.TrimSpace(raw)

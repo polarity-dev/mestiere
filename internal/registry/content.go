@@ -60,8 +60,11 @@ type rawEntry struct {
 	mode, kind, oid, path string
 }
 
-func (m *Mirror) listTree(tree string) ([]rawEntry, error) {
-	out, err := gitx.RunInput(m.Dir, nil, "ls-tree", "-r", "-z", tree)
+func (m *Mirror) listTree(tree string) ([]rawEntry, error) { return m.lsTree(tree, "-r") }
+
+// lsTree lists tree, recursively when flags include -r.
+func (m *Mirror) lsTree(tree string, flags ...string) ([]rawEntry, error) {
+	out, err := gitx.RunInput(m.Dir, nil, append(append([]string{"ls-tree", "-z"}, flags...), tree)...)
 	if err != nil {
 		return nil, err
 	}
