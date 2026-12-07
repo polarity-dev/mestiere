@@ -30,6 +30,9 @@ type LockEntry struct {
 	// Agents holds the copies some agents install instead of a link to the
 	// store, keyed by agent ID. They come from the same commit.
 	Agents map[string]AgentLock `yaml:"agents,omitempty"`
+	// Subagents holds, per agent ID, the subagent files named after the
+	// skill in the registry folder Path; Tree hashes them as one tree.
+	Subagents map[string]AgentLock `yaml:"subagents,omitempty"`
 }
 
 // AgentLock is an agent's own copy of a skill.
@@ -54,10 +57,13 @@ type Registry struct {
 	// Paths maps agent IDs to the registry folder holding their copy of the
 	// skills; StoreAgent's folder is the one every other agent links to.
 	// Written as a single string when only StoreAgent is set.
-	Paths   map[string]string
-	Install []string
-	Exclude []string
-	Lock    map[string]LockEntry
+	Paths map[string]string
+	// Subagents maps agent IDs to the registry folder holding their subagent
+	// definitions, such as .claude/agents.
+	Subagents map[string]string
+	Install   []string
+	Exclude   []string
+	Lock      map[string]LockEntry
 }
 
 // Root is the registry folder holding the skills installed into the store.
@@ -90,13 +96,14 @@ type Manifest struct {
 }
 
 type rawRegistry struct {
-	URL     string               `yaml:"url"`
-	Ref     string               `yaml:"ref"`
-	Layout  string               `yaml:"layout"`
-	Path    yaml.Node            `yaml:"path"`
-	Install []string             `yaml:"install"`
-	Exclude []string             `yaml:"exclude"`
-	Lock    map[string]LockEntry `yaml:"lock"`
+	URL       string               `yaml:"url"`
+	Ref       string               `yaml:"ref"`
+	Layout    string               `yaml:"layout"`
+	Path      yaml.Node            `yaml:"path"`
+	Subagents map[string]string    `yaml:"subagents"`
+	Install   []string             `yaml:"install"`
+	Exclude   []string             `yaml:"exclude"`
+	Lock      map[string]LockEntry `yaml:"lock"`
 }
 
 func New(path string) *Manifest {
@@ -189,7 +196,7 @@ func (m *Manifest) decodeRegistries(node *yaml.Node) error {
 			return fmt.Errorf("%s: path: %w", name, err)
 		}
 		m.Registries = append(m.Registries, &Registry{
-			Name: name, URL: raw.URL, Ref: raw.Ref, Layout: raw.Layout, Paths: paths,
+			Name: name, URL: raw.URL, Ref: raw.Ref, Layout: raw.Layout, Paths: paths, Subagents: raw.Subagents,
 			Install: raw.Install, Exclude: raw.Exclude, Lock: raw.Lock,
 		})
 	}
@@ -264,6 +271,7 @@ func (r *Registry) Clone() *Registry {
 	c.Install = append([]string(nil), r.Install...)
 	c.Exclude = append([]string(nil), r.Exclude...)
 	c.Paths = maps.Clone(r.Paths)
+	c.Subagents = maps.Clone(r.Subagents)
 	c.Lock = make(map[string]LockEntry, len(r.Lock))
 	for k, v := range r.Lock {
 		c.Lock[k] = v
@@ -322,6 +330,7 @@ func (m *Manifest) registriesNode(old *yaml.Node) *yaml.Node {
 		} else {
 			deleteKey(valueNode, "path")
 		}
+		setOptional(valueNode, "subagents", len(reg.Subagents) > 0, reg.Subagents)
 		setKey(valueNode, "install", encode(nonNil(reg.Install)))
 		setOptional(valueNode, "exclude", len(reg.Exclude) > 0, reg.Exclude)
 		if len(reg.Lock) > 0 {

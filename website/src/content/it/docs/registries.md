@@ -187,3 +187,22 @@ registries:
 - Quando c'è solo la cartella dello store, `path` è una cartella sola: `path: .agents/skills`.
 
 Puoi modificare `path` a mano. Le chiavi sono `agents` e gli ID degli agenti con una cartella propria: `claude` e `kiro` in un progetto, più `gemini`, `copilot` e `opencode` per le skill globali. Il `sync` successivo ri-blocca le skill interessate.
+
+### Subagent {#subagents}
+
+Una skill può usare dei subagent, definizioni di agenti tenute fuori dalla cartella della skill, come `.claude/agents/impeccable-finish-reviewer.md`. `registry add` registra le cartelle di subagent che contengono file con il nome di una skill:
+
+```yaml
+registries:
+  impeccable:
+    # ...
+    subagents:
+      claude: .claude/agents
+      cursor: .cursor/agents
+```
+
+- Una skill possiede i file di quelle cartelle che si chiamano `<skill>.<ext>` o `<skill>-<qualsiasi>`. Gli altri file, compresi i tuoi, non vengono mai toccati.
+- `sync` li installa nella cartella dell'agente, `.claude/agents/` o `.cursor/agents/`, per gli agenti elencati in `agents`, e aggiunge `/.claude/agents/<skill>.*` e `/.claude/agents/<skill>-*` a `.gitignore`, come per le skill installate.
+- Il lock li registra come un tree per agente sotto `subagents`. Un file con il nome della skill modificato, aggiunto o cancellato conta come modifica locale: `sync` si ferma invece di sovrascriverlo.
+- `update` porta i file nuovi e toglie quelli rimossi; togliere la skill, o l'agente da `agents`, rimuove i file e le loro righe in `.gitignore`.
+- Un file con il nome di due skill del registry, come `design-pro-reviewer.md` con le skill `design` e `design-pro`, è un errore: va rinominato nel registry.

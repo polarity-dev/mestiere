@@ -31,6 +31,9 @@ type SkillStatus struct {
 	State    State  `json:"state"`
 	// Links maps each configured harness ID to the state of its entry.
 	Links map[string]State `json:"links"`
+	// Subagents maps each configured harness ID that gets the skill's
+	// subagents to their state.
+	Subagents map[string]State `json:"subagents,omitempty"`
 	// Committed is true when a .gitignore exception commits the skill.
 	Committed bool `json:"committed"`
 }
@@ -82,6 +85,14 @@ func (p *Project) Status() (*Status, error) {
 		}
 		for _, a := range p.harnesses() {
 			ss.Links[a.ID] = p.linkStatus(s, a, m)
+		}
+		for _, a := range p.subagentHarnesses() {
+			if _, ok := m.entry.Subagents[a.ID]; ok {
+				if ss.Subagents == nil {
+					ss.Subagents = map[string]State{}
+				}
+				ss.Subagents[a.ID] = p.subagentStatus(s, a, m)
+			}
 		}
 		st.Skills = append(st.Skills, ss)
 	}

@@ -187,3 +187,22 @@ registries:
 - When the store folder is the only one, `path` is a single folder: `path: .agents/skills`.
 
 You can edit `path` by hand. Its keys are `agents` and the IDs of agents with a folder of their own: `claude` and `kiro` in a project, plus `gemini`, `copilot` and `opencode` for global skills. The next `sync` relocks the skills it affects.
+
+### Subagents
+
+A skill can rely on subagents, agent definitions kept outside the skill folder, such as `.claude/agents/impeccable-finish-reviewer.md`. `registry add` records the subagent folders that hold files named after a skill:
+
+```yaml
+registries:
+  impeccable:
+    # ...
+    subagents:
+      claude: .claude/agents
+      cursor: .cursor/agents
+```
+
+- A skill owns the files in those folders named `<skill>.<ext>` or `<skill>-<anything>`. Other files, yours included, are never touched.
+- `sync` installs them into the agent's own folder, `.claude/agents/` or `.cursor/agents/`, for the agents listed in `agents`, and adds `/.claude/agents/<skill>.*` and `/.claude/agents/<skill>-*` to `.gitignore`, as installed skills are ignored.
+- The lock records them as one tree per agent under `subagents`. An edited, added or deleted file named after the skill counts as a local change: `sync` stops instead of overwriting it.
+- `update` brings new and removed files; removing the skill, or the agent from `agents`, removes them and their `.gitignore` lines.
+- A file named after two skills of the registry, such as `design-pro-reviewer.md` with skills `design` and `design-pro`, is an error: rename it in the registry.

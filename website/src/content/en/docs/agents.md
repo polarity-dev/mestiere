@@ -23,6 +23,8 @@ An agent, or harness, is a coding tool that reads skills. mestiere stores every 
 
 List in `agents` the ones that need links. Agents that read `.agents/skills/` see project skills with no setting. The IDs in parentheses are accepted too.
 
+Claude Code and Cursor also load subagents, from `.claude/agents/` and `.cursor/agents/` (and the same folders under `~`). When a registry ships subagents with a skill, mestiere installs them there for the agents listed in `agents`: see [Subagents](/docs/registries/#subagents).
+
 ## Change the agents of a project
 
 Edit `agents` in `skills.yaml`, then sync:

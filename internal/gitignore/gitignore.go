@@ -121,15 +121,63 @@ func Track(root string, rels []string) (added, warnings []string, err error) {
 	return added, warnings, nil
 }
 
+// Ignore appends each pattern that .gitignore doesn't have yet. Installed
+// subagent files sit next to the user's own, so they get a pattern each
+// instead of a folder rule.
+func Ignore(root string, patterns []string) (added []string, err error) {
+	lines, err := read(root)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range patterns {
+		if !contains(lines, p) {
+			lines = append(lines, p)
+			added = append(added, p)
+		}
+	}
+	if len(added) > 0 {
+		return added, write(root, lines)
+	}
+	return nil, nil
+}
+
+// Missing returns the patterns .gitignore doesn't have.
+func Missing(root string, patterns []string) ([]string, error) {
+	lines, err := read(root)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, p := range patterns {
+		if !contains(lines, p) {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
+// Unignore removes patterns added by Ignore.
+func Unignore(root string, patterns []string) (removed []string, err error) {
+	return removeLines(root, patterns)
+}
+
 // Untrack removes the exceptions added by Track.
 func Untrack(root string, rels []string) (removed []string, err error) {
+	var lines []string
+	for _, rel := range rels {
+		lines = append(lines, "!"+filepath.ToSlash(rel))
+	}
+	return removeLines(root, lines)
+}
+
+func removeLines(root string, remove []string) (removed []string, err error) {
 	lines, err := read(root)
 	if err != nil {
 		return nil, err
 	}
 	drop := map[string]bool{}
-	for _, rel := range rels {
-		drop["!"+filepath.ToSlash(rel)] = true
+	for _, l := range remove {
+		drop[l] = true
 	}
 	kept := lines[:0]
 	for _, l := range lines {

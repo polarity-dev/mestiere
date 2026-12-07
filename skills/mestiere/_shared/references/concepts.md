@@ -22,6 +22,10 @@ before running commands you haven't used yet.
   `.claude/skills/<name>` next to `.agents/skills/<name>`. `path` in `skills.yaml` maps
   `agents` and agent IDs to those folders. An agent with its own copy gets a real folder
   instead of a link, and mestiere protects it like the store copy.
+- **Subagents**: files such as `.claude/agents/<skill>-reviewer.md` that a skill relies on.
+  `subagents` in `skills.yaml` maps agents to the registry folders holding them. mestiere
+  installs the files named after the skill for the configured agents, ignores them in git,
+  and treats edits to them as local changes. Other files in those folders are the user's.
 
 ## Project files
 

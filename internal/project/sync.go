@@ -130,9 +130,19 @@ func (s *syncer) run() {
 			s.ensureHarness(a, s.desired[name])
 		}
 	}
+	withSubagents := map[string]bool{}
+	for _, a := range s.p.subagentHarnesses() {
+		withSubagents[a.ID] = true
+		for _, name := range names {
+			s.ensureSubagents(a, s.desired[name])
+		}
+	}
 	s.cleanCanonical()
 	for _, a := range s.p.linkHarnesses() {
 		s.cleanHarness(a, configured[a.ID])
+	}
+	for _, a := range s.p.allSubagentHarnesses() {
+		s.cleanSubagents(a, withSubagents[a.ID])
 	}
 	if !s.opts.DryRun {
 		s.removeStaging()
@@ -187,20 +197,29 @@ func (s *syncer) fail(name, format string, args ...any) {
 	s.r.Problem(format, args...)
 }
 
-// install writes the copy of m stored at skillPath, which must hash to tree, into dir.
-func (s *syncer) install(m managed, dir, skillPath, tree string) error {
+// lockedMirror returns m's registry mirror, fetched if it lacks the locked commit.
+func (s *syncer) lockedMirror(m managed) (*registry.Mirror, error) {
 	mirror, err := s.p.mirror(m.reg)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if !mirror.HasObject(m.entry.Commit) {
 		if err := s.p.fetch(mirror); err != nil {
-			return err
+			return nil, err
 		}
 		if !mirror.HasObject(m.entry.Commit) {
-			return fmt.Errorf("commit %s isn't in registry %s; it may have been removed by a force push (run `mestiere update %s`)",
+			return nil, fmt.Errorf("commit %s isn't in registry %s; it may have been removed by a force push (run `mestiere update %s`)",
 				registry.Short(m.entry.Commit), m.reg.Name, m.name)
 		}
+	}
+	return mirror, nil
+}
+
+// install writes the copy of m stored at skillPath, which must hash to tree, into dir.
+func (s *syncer) install(m managed, dir, skillPath, tree string) error {
+	mirror, err := s.lockedMirror(m)
+	if err != nil {
+		return err
 	}
 	spec, ok := lockedSpec(m.reg, m.name, m.entry)
 	if !ok {
@@ -460,14 +479,21 @@ func (s *syncer) cleanHarness(a agents.Agent, configured bool) {
 }
 
 func (s *syncer) removeStaging() {
+	var dirs []string
 	for _, a := range s.p.linkAgents() {
-		entries, err := os.ReadDir(s.p.agentDir(a))
+		dirs = append(dirs, s.p.agentDir(a))
+	}
+	for _, a := range s.p.allSubagentHarnesses() {
+		dirs = append(dirs, s.p.subagentDir(a))
+	}
+	for _, dir := range dirs {
+		entries, err := os.ReadDir(dir)
 		if err != nil {
 			continue
 		}
 		for _, e := range entries {
 			if strings.HasPrefix(e.Name(), fsx.TempPrefix) {
-				os.RemoveAll(filepath.Join(s.p.agentDir(a), e.Name()))
+				os.RemoveAll(filepath.Join(dir, e.Name()))
 			}
 		}
 	}

@@ -1346,3 +1346,98 @@ func TestPathSetting(t *testing.T) {
 		}
 	}
 }
+
+// TestSubagents covers subagent files shipped next to a skill, such as
+// pbakaus/impeccable's .claude/agents/impeccable-*.md.
+func TestSubagents(t *testing.T) {
+	testutil.Isolate(t)
+	reg := testutil.NewRegistry(t)
+	reg.Remove("registry.yaml")
+	reg.Write(".agents/skills/design/SKILL.md", "---\nname: design\ndescription: Design.\n---\n")
+	reg.Write(".claude/agents/design-reviewer.md", "reviewer v1")
+	reg.Write(".claude/agents/design.md", "main v1")
+	reg.Write(".claude/agents/other.md", "not ours")
+	reg.Commit("v1")
+
+	dir := filepath.Join(t.TempDir(), "project")
+	testutil.InitRepo(t, dir)
+	p, _, err := Init(dir, []string{"claude"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.AddRegistry("design", reg.Dir, ""); err != nil {
+		t.Fatal(err)
+	}
+	f := &fixture{t: t, reg: reg, dir: dir, p: p}
+	if got := f.reopen().Manifest.Registry("design").Subagents; !reflect.DeepEqual(got, map[string]string{"claude": ".claude/agents"}) {
+		t.Fatalf("subagents = %v", got)
+	}
+	testutil.WriteFile(t, f.path(".claude/agents/mine.md"), "mine", 0o644)
+
+	requireClean(t, mustReport(t)(f.reopen().Add("", []string{"design"}, false)))
+	if f.read(".claude/agents/design-reviewer.md") != "reviewer v1" || f.read(".claude/agents/design.md") != "main v1" || f.exists(".claude/agents/other.md") {
+		t.Fatal("subagents not installed as published")
+	}
+	if ignored, _ := gitignore.IsIgnored(dir, ".claude/agents/design-reviewer.md"); !ignored {
+		t.Fatal("installed subagent isn't ignored")
+	}
+	if ignored, _ := gitignore.IsIgnored(dir, ".claude/agents/mine.md"); ignored {
+		t.Fatal("the user's own subagent is ignored")
+	}
+	requireClean(t, f.sync(SyncOptions{}))
+	if st, err := f.reopen().Status(); err != nil || st.Skills[0].Subagents["claude"] != StateOK {
+		t.Fatalf("status = %+v, %v", st, err)
+	}
+
+	testutil.WriteFile(t, f.path(".claude/agents/design.md"), "edited", 0o644)
+	if r, _ := f.reopen().Sync(SyncOptions{}); !r.Failed() {
+		t.Fatal("sync overwrote an edited subagent")
+	}
+	requireClean(t, f.sync(SyncOptions{Force: true}))
+
+	reg.Remove(".claude/agents/design-reviewer.md")
+	reg.Write(".claude/agents/design-critic.md", "critic v2")
+	reg.Commit("v2")
+	_, r, err := f.reopen().Update(nil, false)
+	requireClean(t, mustReport(t)(r, err))
+	if f.exists(".claude/agents/design-reviewer.md") || f.read(".claude/agents/design-critic.md") != "critic v2" {
+		t.Fatal("update didn't swap the subagents")
+	}
+
+	// A teammate drops the skill from install: their published subagents go too.
+	m := f.reopen()
+	m.Manifest.Registry("design").Install = nil
+	if err := m.Save(); err != nil {
+		t.Fatal(err)
+	}
+	requireClean(t, f.sync(SyncOptions{}))
+	if f.exists(".claude/agents/design.md") || f.exists(".claude/agents/design-critic.md") || f.read(".claude/agents/mine.md") != "mine" {
+		t.Fatal("cleanup removed the wrong subagents")
+	}
+	if ignored, _ := gitignore.IsIgnored(dir, ".claude/agents/design.md"); ignored {
+		t.Fatal("ignore pattern left behind")
+	}
+}
+
+func TestSubagentNamedAfterTwoSkills(t *testing.T) {
+	testutil.Isolate(t)
+	reg := testutil.NewRegistry(t)
+	reg.Remove("registry.yaml")
+	for _, s := range []string{"design", "design-pro"} {
+		reg.Write(".agents/skills/"+s+"/SKILL.md", "---\nname: "+s+"\ndescription: D.\n---\n")
+	}
+	reg.Write(".claude/agents/design-pro-reviewer.md", "x")
+	reg.Commit("v1")
+	dir := filepath.Join(t.TempDir(), "project")
+	testutil.InitRepo(t, dir)
+	p, _, err := Init(dir, []string{"claude"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.AddRegistry("design", reg.Dir, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Add("", []string{"design"}, false); err == nil || !strings.Contains(err.Error(), "named after both") {
+		t.Fatalf("err = %v", err)
+	}
+}

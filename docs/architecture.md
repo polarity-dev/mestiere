@@ -74,6 +74,10 @@ A `skills` registry can ship a different copy of a skill per agent, such as `.cl
 
 The store copy is always installed into `.agents/skills`. An agent whose copy exists and differs gets it as a real folder in its own skills folder instead of a link, and the lock records its `path` and `tree` under `agents`. Every safety check uses the copy the folder is supposed to hold. A folder counts as published when it matches any copy's history, so it can switch between a link and an own copy when the registry adds or drops one. Agents that read `.agents/skills` directly, such as Codex, always get the store copy.
 
+## Subagents
+
+Subagent definitions, such as `.claude/agents/<skill>-reviewer.md`, live outside skill folders, next to the user's own. `subagents` in `skills.yaml` maps agent IDs to registry folders. A skill owns the files there named `<skill>.<ext>` or `<skill>-<anything>`; the lock hashes them as one tree per agent, built with `fsx.HashEntries` from the registry and `fsx.FilesHash` on disk, so the same safety checks apply as for a skill folder. Files are written through a staging folder and renamed one by one. Each installed set gets two `.gitignore` patterns, added and removed by `sync`. Cleanup only looks at names `wasInstalled` accepts, so a user's file is never a candidate unless it carries an installed skill's name and published content.
+
 Registries with the `skills` layout are often whole projects. Their mirror is a partial clone (`--filter=blob:none`) of the one branch or tag in `ref`: commits and trees come down at once, and git fetches file contents when a skill is read. The history check walks that ref only, which covers every version this project can have installed from it.
 
 ## Packages
