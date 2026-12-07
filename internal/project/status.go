@@ -77,7 +77,7 @@ func (p *Project) Status() (*Status, error) {
 		dir := filepath.Join(p.canonicalDir(), m.name)
 		ss := SkillStatus{
 			Name: m.name, Registry: m.reg.Name, Commit: m.entry.Commit,
-			State: p.contentStatus(s, dir, m), Links: map[string]State{},
+			State: p.contentStatus(s, agents.CanonicalID, dir, m), Links: map[string]State{},
 			Committed: committed(p.rel(dir)),
 		}
 		for _, a := range p.harnesses() {
@@ -148,7 +148,8 @@ func samePath(a, b string) bool {
 	return errA == nil && errB == nil && ra == rb
 }
 
-func (p *Project) contentStatus(s *syncer, dir string, m managed) State {
+// contentStatus checks dir against the copy of m that agent installs.
+func (p *Project) contentStatus(s *syncer, agent, dir string, m managed) State {
 	info, err := os.Lstat(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return StateMissing
@@ -156,7 +157,7 @@ func (p *Project) contentStatus(s *syncer, dir string, m managed) State {
 	if err != nil || !info.IsDir() {
 		return StateWrong
 	}
-	switch s.classify(dir, m) {
+	switch s.classifyFor(agent, dir, m) {
 	case stateCurrent:
 		return StateOK
 	case statePublished:
@@ -171,6 +172,9 @@ func (p *Project) contentStatus(s *syncer, dir string, m managed) State {
 func (p *Project) linkStatus(s *syncer, a agents.Agent, m managed) State {
 	dst := filepath.Join(p.agentDir(a), m.name)
 	src := filepath.Join(p.canonicalDir(), m.name)
+	if _, _, own := m.copyFor(a.ID); own {
+		return p.contentStatus(s, a.ID, dst, m)
+	}
 	info, err := os.Lstat(dst)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -183,7 +187,7 @@ func (p *Project) linkStatus(s *syncer, a agents.Agent, m managed) State {
 		}
 		return StateWrong
 	case info.IsDir():
-		return p.contentStatus(s, dst, m)
+		return p.contentStatus(s, a.ID, dst, m)
 	default:
 		return StateWrong
 	}

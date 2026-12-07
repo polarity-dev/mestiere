@@ -169,3 +169,55 @@ func TestFind(t *testing.T) {
 		t.Fatalf("Find = %q, %v; want %q", got, err, p)
 	}
 }
+
+func TestPathForms(t *testing.T) {
+	const src = `version: 1
+agents: []
+registries:
+  one:
+    url: x
+    layout: skills
+    path: .agents/skills
+    install: []
+  many:
+    url: y
+    layout: skills
+    path:
+      claude: .claude/skills # Claude Code's copy
+      agents: .agents/skills
+    install: []
+`
+	p := write(t, src)
+	m, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := m.Registry("one"); got.Root() != ".agents/skills" || len(got.AgentRoots()) != 0 {
+		t.Fatalf("one: %+v", got.Paths)
+	}
+	if got := m.Registry("many"); got.Root() != ".agents/skills" || got.AgentRoots()["claude"] != ".claude/skills" {
+		t.Fatalf("many: %+v", got.Paths)
+	}
+	if err := m.Save(); err != nil {
+		t.Fatal(err)
+	}
+	out, _ := os.ReadFile(p)
+	for _, want := range []string{"path: .agents/skills\n", "claude: .claude/skills # Claude Code's copy"} {
+		if !strings.Contains(string(out), want) {
+			t.Fatalf("missing %q in:\n%s", want, out)
+		}
+	}
+	m.Registry("many").Paths = nil
+	if err := m.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if out, _ := os.ReadFile(p); strings.Count(string(out), "path:") != 1 {
+		t.Fatalf("path not dropped:\n%s", out)
+	}
+	if m.Registry("one").Clone().Root() != ".agents/skills" {
+		t.Fatal("Clone lost the path")
+	}
+	if (&Registry{}).Root() != "skills" {
+		t.Fatal("default root isn't skills")
+	}
+}

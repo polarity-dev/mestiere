@@ -124,9 +124,9 @@ type Mirror struct {
 	// such as vercel/next.js, too large to mirror in full.
 	Follow  *string
 	fetched bool
-	// history caches HistoricalTrees per skill; contents caches Materialize
-	// per (skill tree, shared tree) pair.
-	history  map[naming.Spec]map[string]bool
+	// history caches HistoricalTrees per skill and path; contents caches
+	// Materialize per (skill tree, shared tree) pair.
+	history  map[historyKey]map[string]bool
 	contents map[[2]string]*Content
 }
 
@@ -271,11 +271,11 @@ func (m *Mirror) Catalog(commit string) (map[string][]string, error) {
 }
 
 // PlainCatalog lists the skills of a registry with the vercel/skills layout at
-// commit: every skills/<skill> directory with a SKILL.md. They are returned
+// commit: every <root>/<skill> directory with a SKILL.md. They are returned
 // under the empty namespace, the namespace of plain skills. Only trees are
 // read, so a followed mirror downloads no file contents.
-func (m *Mirror) PlainCatalog(commit string) (map[string][]string, error) {
-	out, err := gitx.RunInput(m.Dir, nil, "ls-tree", "-r", "-z", "--name-only", commit, "--", "skills/")
+func (m *Mirror) PlainCatalog(commit, root string) (map[string][]string, error) {
+	out, err := gitx.RunInput(m.Dir, nil, "ls-tree", "-r", "-z", "--name-only", commit, "--", root+"/")
 	if err != nil {
 		return nil, err
 	}
@@ -284,7 +284,7 @@ func (m *Mirror) PlainCatalog(commit string) (map[string][]string, error) {
 		if path.Base(p) != "SKILL.md" {
 			continue
 		}
-		if spec, ok := naming.ParsePlainPath(path.Dir(p)); ok {
+		if spec, ok := naming.ParsePlainPath(root, path.Dir(p)); ok {
 			names = append(names, spec.Skill)
 		}
 	}

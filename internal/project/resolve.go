@@ -3,6 +3,7 @@ package project
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 
@@ -143,8 +144,21 @@ func installSpecs(reg *manifest.Registry) []naming.Spec {
 // lockedSpec returns the skill a lock entry installs. Locks written by mestiere
 // 1.0 record the V1Path, which is still where the locked commit keeps the
 // skill; the next update relocks them at the current path.
-func lockedSpec(name string, e manifest.LockEntry) (naming.Spec, bool) {
-	if spec, ok := naming.ParsePlainPath(e.Path); ok && spec.InstalledName() == name {
+//
+// An entry whose paths no longer match the registry's path setting matches
+// nothing, so changing the setting re-resolves the skills.
+func lockedSpec(reg *manifest.Registry, name string, e manifest.LockEntry) (naming.Spec, bool) {
+	if reg.Flat() {
+		spec, ok := naming.ParsePlainPath(reg.Root(), e.Path)
+		if !ok || spec.InstalledName() != name {
+			return naming.Spec{}, false
+		}
+		roots := reg.AgentRoots()
+		for id, v := range e.Agents {
+			if root, ok := roots[id]; !ok || v.Path != spec.PathIn(root) {
+				return naming.Spec{}, false
+			}
+		}
 		return spec, true
 	}
 	for _, v1 := range []bool{false, true} {
@@ -177,7 +191,7 @@ func (p *Project) installedSpec(regName, raw string) (naming.Spec, error) {
 				}
 			}
 			if e, ok := reg.Lock[c.InstalledName()]; ok && !c.IsNamespace() {
-				if s, ok := lockedSpec(c.InstalledName(), e); ok && s == c {
+				if s, ok := lockedSpec(reg, c.InstalledName(), e); ok && s == c {
 					return true
 				}
 			}
@@ -195,7 +209,7 @@ func hasLock(reg *manifest.Registry, spec naming.Spec) bool {
 	if !ok {
 		return false
 	}
-	s, ok := lockedSpec(spec.InstalledName(), e)
+	s, ok := lockedSpec(reg, spec.InstalledName(), e)
 	return ok && s == spec
 }
 
@@ -252,7 +266,7 @@ func prunedLock(reg *manifest.Registry) map[string]manifest.LockEntry {
 	specs := installSpecs(reg)
 	out := map[string]manifest.LockEntry{}
 	for name, e := range reg.Lock {
-		skill, ok := lockedSpec(name, e)
+		skill, ok := lockedSpec(reg, name, e)
 		if !ok || excluded[name] {
 			continue
 		}
@@ -274,7 +288,7 @@ func uncovered(reg *manifest.Registry, lock map[string]manifest.LockEntry) []str
 		if spec.IsNamespace() {
 			// A namespace whose skills are all excluded has nothing to lock;
 			// treating it as unresolved would re-resolve it on every sync.
-			if len(entriesIn(lock, spec.Namespace)) == 0 && !excludesIn(reg, spec.Namespace) {
+			if len(entriesIn(reg, lock, spec.Namespace)) == 0 && !excludesIn(reg, spec.Namespace) {
 				out = append(out, spec.String())
 			}
 			continue
@@ -295,10 +309,10 @@ func excludesIn(reg *manifest.Registry, ns string) bool {
 	return false
 }
 
-func entriesIn(lock map[string]manifest.LockEntry, ns string) map[string]manifest.LockEntry {
+func entriesIn(reg *manifest.Registry, lock map[string]manifest.LockEntry, ns string) map[string]manifest.LockEntry {
 	out := map[string]manifest.LockEntry{}
 	for name, e := range lock {
-		if skill, ok := lockedSpec(name, e); ok && skill.Namespace == ns {
+		if skill, ok := lockedSpec(reg, name, e); ok && skill.Namespace == ns {
 			out[name] = e
 		}
 	}
@@ -369,15 +383,38 @@ func (p *Project) resolveRegistry(reg *manifest.Registry, opts resolveOptions) (
 			return manifest.LockEntry{}, fmt.Errorf("registry %s has both %s and %s, which install as %s; rename one (see `mestiere registry lint`)",
 				reg.Name, skill, other, skill.InstalledName())
 		}
-		content, err := m.Materialize(commit, skill)
-		var contentErr *registry.ContentError
-		if errors.As(err, &contentErr) {
-			return manifest.LockEntry{}, fmt.Errorf("%w at %s (see `mestiere registry lint`)", err, registry.Short(commit))
+		materialize := func(skillPath string) (*registry.Content, error) {
+			content, err := m.MaterializeAt(commit, skill, skillPath)
+			var contentErr *registry.ContentError
+			if errors.As(err, &contentErr) {
+				return nil, fmt.Errorf("%w at %s (see `mestiere registry lint`)", err, registry.Short(commit))
+			}
+			return content, err
 		}
+		skillPath := skill.PathIn(reg.Root())
+		content, err := materialize(skillPath)
 		if err != nil {
 			return manifest.LockEntry{}, err
 		}
-		return manifest.LockEntry{Path: skill.RegistryPath(), Commit: commit, Tree: content.Tree}, nil
+		e := manifest.LockEntry{Path: skillPath, Commit: commit, Tree: content.Tree}
+		for id, root := range reg.AgentRoots() {
+			own := skill.PathIn(root)
+			c, err := materialize(own)
+			if errors.Is(err, registry.ErrNotFound) {
+				continue // the agent links to the store copy
+			}
+			if err != nil {
+				return manifest.LockEntry{}, err
+			}
+			if c.Tree == content.Tree {
+				continue
+			}
+			if e.Agents == nil {
+				e.Agents = map[string]manifest.AgentLock{}
+			}
+			e.Agents[id] = manifest.AgentLock{Path: own, Tree: c.Tree}
+		}
+		return e, nil
 	}
 	excluded := excludedSet(reg)
 	next := map[string]manifest.LockEntry{}
@@ -401,7 +438,7 @@ func (p *Project) resolveRegistry(reg *manifest.Registry, opts resolveOptions) (
 			next[name] = e
 			continue
 		}
-		covered := entriesIn(pruned, spec.Namespace)
+		covered := entriesIn(reg, pruned, spec.Namespace)
 		if opts.entryBumped(reg.Name, spec) || len(covered) == 0 {
 			skills, ok := catalog[spec.Namespace]
 			if !ok {
@@ -421,7 +458,7 @@ func (p *Project) resolveRegistry(reg *manifest.Registry, opts resolveOptions) (
 			continue
 		}
 		for name, e := range covered {
-			skill, _ := lockedSpec(name, e)
+			skill, _ := lockedSpec(reg, name, e)
 			if !opts.skillBumped(reg.Name, skill) {
 				next[name] = e
 				continue
@@ -465,7 +502,7 @@ func diffLocks(reg string, old, next map[string]manifest.LockEntry) []Change {
 		switch {
 		case !ok:
 			out = append(out, Change{Registry: reg, Name: name, Kind: Added, To: e.Commit})
-		case prev.Tree != e.Tree:
+		case prev.Tree != e.Tree || !maps.Equal(prev.Agents, e.Agents):
 			out = append(out, Change{Registry: reg, Name: name, Kind: Updated, From: prev.Commit, To: e.Commit})
 		}
 	}
@@ -481,6 +518,15 @@ type managed struct {
 	reg   *manifest.Registry
 	name  string
 	entry manifest.LockEntry
+}
+
+// copyFor returns the registry path and tree that agent installs: its own copy
+// when the lock has one, otherwise the store copy.
+func (m managed) copyFor(agent string) (skillPath, tree string, own bool) {
+	if v, ok := m.entry.Agents[agent]; ok {
+		return v.Path, v.Tree, true
+	}
+	return m.entry.Path, m.entry.Tree, false
 }
 
 // desired maps every locked installed name to its registry entry.
@@ -518,7 +564,7 @@ func (p *Project) Installed() []string {
 		}
 		for name, e := range reg.Lock {
 			seen[name] = true
-			if s, ok := lockedSpec(name, e); ok {
+			if s, ok := lockedSpec(reg, name, e); ok {
 				seen[s.String()] = true
 			}
 		}

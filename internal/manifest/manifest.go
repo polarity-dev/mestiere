@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -26,20 +27,56 @@ type LockEntry struct {
 	Path   string `yaml:"path"`
 	Commit string `yaml:"commit"`
 	Tree   string `yaml:"tree"`
+	// Agents holds the copies some agents install instead of a link to the
+	// store, keyed by agent ID. They come from the same commit.
+	Agents map[string]AgentLock `yaml:"agents,omitempty"`
+}
+
+// AgentLock is an agent's own copy of a skill.
+type AgentLock struct {
+	Path string `yaml:"path"`
+	Tree string `yaml:"tree"`
 }
 
 // LayoutSkills marks a registry laid out for vercel/skills: skills/<name>/SKILL.md
 // with no registry.yaml and no namespaces. Skills install under their plain name.
 const LayoutSkills = "skills"
 
+// StoreAgent is the key of Paths that names the folder installed into the
+// store, .agents/skills, and linked into every agent without its own copy.
+const StoreAgent = "agents"
+
 type Registry struct {
-	Name    string
-	URL     string
-	Ref     string
-	Layout  string
+	Name   string
+	URL    string
+	Ref    string
+	Layout string
+	// Paths maps agent IDs to the registry folder holding their copy of the
+	// skills; StoreAgent's folder is the one every other agent links to.
+	// Written as a single string when only StoreAgent is set.
+	Paths   map[string]string
 	Install []string
 	Exclude []string
 	Lock    map[string]LockEntry
+}
+
+// Root is the registry folder holding the skills installed into the store.
+func (r *Registry) Root() string {
+	if root := r.Paths[StoreAgent]; root != "" {
+		return root
+	}
+	return "skills"
+}
+
+// AgentRoots returns the agents with their own folder in the registry.
+func (r *Registry) AgentRoots() map[string]string {
+	out := map[string]string{}
+	for id, root := range r.Paths {
+		if id != StoreAgent {
+			out[id] = root
+		}
+	}
+	return out
 }
 
 type Manifest struct {
@@ -56,6 +93,7 @@ type rawRegistry struct {
 	URL     string               `yaml:"url"`
 	Ref     string               `yaml:"ref"`
 	Layout  string               `yaml:"layout"`
+	Path    yaml.Node            `yaml:"path"`
 	Install []string             `yaml:"install"`
 	Exclude []string             `yaml:"exclude"`
 	Lock    map[string]LockEntry `yaml:"lock"`
@@ -146,12 +184,56 @@ func (m *Manifest) decodeRegistries(node *yaml.Node) error {
 		if raw.Lock == nil {
 			raw.Lock = map[string]LockEntry{}
 		}
+		paths, err := decodePaths(&raw.Path)
+		if err != nil {
+			return fmt.Errorf("%s: path: %w", name, err)
+		}
 		m.Registries = append(m.Registries, &Registry{
-			Name: name, URL: raw.URL, Ref: raw.Ref, Layout: raw.Layout,
+			Name: name, URL: raw.URL, Ref: raw.Ref, Layout: raw.Layout, Paths: paths,
 			Install: raw.Install, Exclude: raw.Exclude, Lock: raw.Lock,
 		})
 	}
 	return nil
+}
+
+// decodePaths reads path, a folder for the store or a mapping of agent IDs to folders.
+func decodePaths(node *yaml.Node) (map[string]string, error) {
+	switch node.Kind {
+	case 0:
+		return nil, nil
+	case yaml.ScalarNode:
+		return map[string]string{StoreAgent: node.Value}, nil
+	case yaml.MappingNode:
+		var out map[string]string
+		if err := node.Decode(&out); err != nil {
+			return nil, err
+		}
+		return out, nil
+	}
+	return nil, errors.New("expected a folder or a mapping of agents to folders")
+}
+
+// pathsNode writes paths as a single folder when only the store has one, and
+// otherwise as a mapping with the store first.
+func pathsNode(paths map[string]string) *yaml.Node {
+	if len(paths) == 1 && paths[StoreAgent] != "" {
+		return encode(paths[StoreAgent])
+	}
+	ids := make([]string, 0, len(paths))
+	for id := range paths {
+		if id != StoreAgent {
+			ids = append(ids, id)
+		}
+	}
+	sort.Strings(ids)
+	if _, ok := paths[StoreAgent]; ok {
+		ids = append([]string{StoreAgent}, ids...)
+	}
+	node := &yaml.Node{Kind: yaml.MappingNode}
+	for _, id := range ids {
+		node.Content = append(node.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: id}, encode(paths[id]))
+	}
+	return node
 }
 
 func (m *Manifest) Registry(name string) *Registry {
@@ -181,6 +263,7 @@ func (r *Registry) Clone() *Registry {
 	c := *r
 	c.Install = append([]string(nil), r.Install...)
 	c.Exclude = append([]string(nil), r.Exclude...)
+	c.Paths = maps.Clone(r.Paths)
 	c.Lock = make(map[string]LockEntry, len(r.Lock))
 	for k, v := range r.Lock {
 		c.Lock[k] = v
@@ -234,6 +317,11 @@ func (m *Manifest) registriesNode(old *yaml.Node) *yaml.Node {
 		setKey(valueNode, "url", encode(reg.URL))
 		setOptional(valueNode, "ref", reg.Ref != "", reg.Ref)
 		setOptional(valueNode, "layout", reg.Layout != "", reg.Layout)
+		if len(reg.Paths) > 0 {
+			setKey(valueNode, "path", pathsNode(reg.Paths))
+		} else {
+			deleteKey(valueNode, "path")
+		}
 		setKey(valueNode, "install", encode(nonNil(reg.Install)))
 		setOptional(valueNode, "exclude", len(reg.Exclude) > 0, reg.Exclude)
 		if len(reg.Lock) > 0 {

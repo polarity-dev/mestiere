@@ -178,7 +178,7 @@ func (p *Project) publisher(s *syncer, name string, dirs []string) (string, nami
 				continue
 			}
 			for _, dir := range dirs {
-				if s.published(reg, spec, dir) == statePublished {
+				if s.publishedAnywhere(reg, spec, dir) == statePublished {
 					return reg.Name, spec, true
 				}
 			}

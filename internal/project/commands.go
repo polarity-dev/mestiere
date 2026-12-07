@@ -109,7 +109,7 @@ func (p *Project) Add(registryName string, args []string, force bool) (*Report, 
 			reg.Install = append(reg.Install, spec.String())
 			// Resolve counts a namespace with locked skills as done, so the
 			// skills not locked yet are targeted; locked ones keep their pin.
-			if len(entriesIn(reg.Lock, spec.Namespace)) > 0 {
+			if len(entriesIn(reg, reg.Lock, spec.Namespace)) > 0 {
 				offered(spec)
 				if catalogErr != nil {
 					return nil, catalogErr
@@ -331,7 +331,7 @@ func (p *Project) uninstall(items []managed, r *Report, force bool) {
 					s.do("unlink "+p.rel(dst), remove)
 				}
 			case info.IsDir():
-				if st := s.classify(dst, m); st == stateCurrent || st == statePublished || force {
+				if st := s.classifyFor(a.ID, dst, m); st == stateCurrent || st == statePublished || force {
 					s.do("remove "+p.rel(dst), remove)
 				} else {
 					r.Warn("kept %s because it has local changes", p.rel(dst))
