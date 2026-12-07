@@ -145,7 +145,7 @@ mestiere registry show next
 mestiere add -r next next-dev-loop
 ```
 
-`registry add` looks at the repository. With no `registry.yaml` at the root and at least one `skills/<name>/SKILL.md`, it records `layout: skills` in `skills.yaml`:
+`registry add` looks at the repository. With no `registry.yaml` at the root and at least one `skills/<name>/SKILL.md` or `.agents/skills/<name>/SKILL.md`, it records `layout: skills` in `skills.yaml`:
 
 ```yaml
 registries:
@@ -157,9 +157,33 @@ registries:
 ```
 
 - Skills install under their own name, the folder name `npx skills` would create, so `next-dev-loop` lands in `.agents/skills/next-dev-loop/`.
-- Only `skills/<name>/SKILL.md` counts. mestiere doesn't search other folders, or read `skills.sh.json` or plugin manifests.
+- mestiere looks for skills in `skills/<name>/SKILL.md`, then in `.agents/skills/<name>/SKILL.md`. It doesn't read `skills.sh.json` or plugin manifests.
 - `install` lists skill names. There are no namespaces, so there's no `exclude`.
 - The lock, `sync`, `update`, `outdated`, `doctor` and the [safety model](/docs/how-it-works/#safety-model) work as for any registry.
 - The mirror follows only `ref` (the default branch when unset) and downloads file contents only for the skills you install. `vercel/next.js` takes about 130 MB in the cache instead of several gigabytes. `ref` must be a branch or a tag.
 
 Use a full git URL, as for any registry. Private repositories work with your git credentials.
+
+### One copy per agent
+
+Some projects ship a different copy of a skill for each agent, such as `pbakaus/impeccable`: `.agents/skills/impeccable/` for every agent, and `.claude/skills/impeccable/` with Claude Code's frontmatter and paths. `registry add` finds the agent folders that hold a skill with the same name and records them in `path`:
+
+```yaml
+registries:
+  impeccable:
+    url: https://github.com/pbakaus/impeccable
+    layout: skills
+    path:
+      agents: .agents/skills
+      claude: .claude/skills
+      kiro: .kiro/skills
+    install:
+      - impeccable
+```
+
+- `agents` is the folder installed into `.agents/skills/`. Every agent without a folder of its own links to it.
+- An agent with a folder gets a real copy from it, such as `.claude/skills/impeccable/`, instead of a link. If its copy is identical to the `agents` one, or the folder doesn't have the skill, it gets the link.
+- The lock records each agent's copy, and the [safety model](/docs/how-it-works/#safety-model) checks it like the copy in `.agents/skills/`: a copy with local edits is never overwritten.
+- When the store folder is the only one, `path` is a single folder: `path: .agents/skills`.
+
+You can edit `path` by hand. Its keys are `agents` and the IDs of agents with a folder of their own: `claude` and `kiro` in a project, plus `gemini`, `copilot` and `opencode` for global skills. The next `sync` relocks the skills it affects.

@@ -15,8 +15,13 @@ before running commands you haven't used yet.
   On install every such link becomes a real copy, so installed skills are self-contained.
 
 - **Skills-layout registry**: a repository published for `npx skills` (no `registry.yaml`,
-  skills at `skills/<name>/SKILL.md`), such as `vercel/next.js`. `skills.yaml` marks it with
-  `layout: skills`. Its skills have no namespace and install under their own name.
+  skills at `skills/<name>/SKILL.md` or `.agents/skills/<name>/SKILL.md`), such as
+  `vercel/next.js`. `skills.yaml` marks it with `layout: skills`. Its skills have no namespace
+  and install under their own name.
+- **Agent copy**: a skills-layout registry may ship a different copy per agent, such as
+  `.claude/skills/<name>` next to `.agents/skills/<name>`. `path` in `skills.yaml` maps
+  `agents` and agent IDs to those folders. An agent with its own copy gets a real folder
+  instead of a link, and mestiere protects it like the store copy.
 
 ## Project files
 

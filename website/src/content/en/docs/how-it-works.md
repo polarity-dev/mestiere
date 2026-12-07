@@ -45,7 +45,7 @@ For each folder in a skills directory:
 
 ## Architecture
 
-- **Registry (git):** `skills/<namespace>/<namespace>-<skill>/SKILL.md` and `skills/<namespace>/_shared/`. A repository published for `npx skills` has `skills/<name>/SKILL.md` instead and is marked `layout: skills`: see [Registry layouts](/docs/skills-yaml/#registry-layouts).
+- **Registry (git):** `skills/<namespace>/<namespace>-<skill>/SKILL.md` and `skills/<namespace>/_shared/`. A repository published for `npx skills` has `skills/<name>/SKILL.md` or `.agents/skills/<name>/SKILL.md` instead, possibly with a copy per agent, and is marked `layout: skills`: see [Registry layouts](/docs/skills-yaml/#registry-layouts).
 - **Local cache:** one bare git mirror per registry, filled with `git fetch`. For a `skills` layout registry, often a whole project, the mirror is a partial clone of the one branch or tag in `ref`, and git fetches file contents only when a skill is read.
 - **Project:** `skills.yaml` (install and lock), `.agents/skills/<namespace>-<skill>/` with the real files, and symlinks from `.claude/skills/` and `.kiro/skills/`.
 

@@ -75,7 +75,9 @@ the next sync refuses to continue. Run `mestiere eject <name>` first, then edit.
 **Skills published for `npx skills`.** When the user wants skills from a repository made for
 `npx skills`, such as Next.js, add it like any registry with its full git URL:
 `mestiere registry add next https://github.com/vercel/next.js`. mestiere detects the layout
-and writes `layout: skills`. Then `mestiere registry show next` and
+and writes `layout: skills`, plus `path` when the skills live in `.agents/skills` or agents
+such as Claude Code have their own copy. Don't replace an agent's own copy with a link by
+hand: it differs on purpose. Then `mestiere registry show next` and
 `mestiere add -r next <skill-name>`; names have no namespace. Don't run `npx skills` in a
 project managed by mestiere.
 
